@@ -2,7 +2,7 @@
 /* Compatible con PHP 5.6.30. */
 $zonaHoraria = getenv('APP_TIMEZONE');
 if ($zonaHoraria === false || $zonaHoraria === '') {
-    $zonaHoraria = 'UTC';
+    $zonaHoraria = 'America/Bogota';
 }
 date_default_timezone_set($zonaHoraria);
 session_start();
