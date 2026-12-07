@@ -1,45 +1,68 @@
 <?php
-declare(strict_types=1);
-
+/* Compatible con PHP 5.6.30. */
 session_start();
 
-if (!isset($_SESSION['csrf'])) {
-    $_SESSION['csrf'] = bin2hex(random_bytes(32));
-}
-
-$valorBusqueda = trim((string)($_POST['busqueda'] ?? $_GET['q'] ?? ''));
-$error = null;
-$resultados = [];
-
-function escapar(string $valor): string
+function crearTokenCsrf()
 {
-    return htmlspecialchars($valor, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $fuerte = false;
+    $bytes = openssl_random_pseudo_bytes(32, $fuerte);
+    if ($bytes === false || !$fuerte) {
+        throw new RuntimeException('No se pudo generar un token seguro.');
+    }
+    return bin2hex($bytes);
 }
 
-if ($valorBusqueda !== '') {
-    if (mb_strlen($valorBusqueda) > 100) {
-        $error = 'El texto de búsqueda no puede superar 100 caracteres.';
+function escapar($valor)
+{
+    return htmlspecialchars((string)$valor, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+function identificadorSql($valor)
+{
+    return '[' . str_replace(']', ']]', $valor) . ']';
+}
+
+function sqlsrvBuscarTexto($conexion, $sql, $parametros)
+{
+    $sentencia = sqlsrv_query($conexion, $sql, $parametros);
+    if ($sentencia === false) {
+        throw new RuntimeException('Error al consultar la base de datos.');
+    }
+    return $sentencia;
+}
+
+if (!isset($_SESSION['csrf'])) {
+    try {
+        $_SESSION['csrf'] = crearTokenCsrf();
+    } catch (Exception $e) {
+        error_log($e->getMessage());
+        die('No se pudo iniciar el formulario de forma segura.');
+    }
+}
+
+$valorBusqueda = '';
+if (isset($_POST['busqueda'])) {
+    $valorBusqueda = trim((string)$_POST['busqueda']);
+} elseif (isset($_GET['q'])) {
+    $valorBusqueda = trim((string)$_GET['q']);
+}
+$error = null;
+$resultados = array();
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' &&
+    (!isset($_POST['csrf']) || !hash_equals($_SESSION['csrf'], (string)$_POST['csrf']))) {
+    $error = 'La sesión del formulario no es válida. Recarga la página.';
+    $valorBusqueda = '';
+}
+
+if ($valorBusqueda !== '' && $error === null) {
+    if (!function_exists('mb_strlen') || mb_strlen($valorBusqueda, 'UTF-8') > 100) {
+        $error = function_exists('mb_strlen')
+            ? 'El texto de búsqueda no puede superar 100 caracteres.'
+            : 'La extensión mbstring de PHP debe estar habilitada.';
     } else {
+        require_once __DIR__ . '/conexion.php';
         try {
-            $servidor = getenv('DB_SERVER');
-            $baseDatos = getenv('DB_NAME');
-            $usuario = getenv('DB_USER');
-            $contrasena = getenv('DB_PASSWORD');
-
-            if (!$servidor || !$baseDatos || !$usuario || $contrasena === false) {
-                throw new RuntimeException('Faltan variables de entorno para la conexión.');
-            }
-
-            $pdo = new PDO(
-                "sqlsrv:Server={$servidor};Database={$baseDatos}",
-                $usuario,
-                $contrasena,
-                [
-                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                    PDO::ATTR_EMULATE_PREPARES => false,
-                ]
-            );
-
             $sqlColumnas = "
                 SELECT s.name AS schema_name,
                        t.name AS table_name,
@@ -50,42 +73,31 @@ if ($valorBusqueda !== '') {
                 WHERE c.system_type_id IN (167, 175, 231, 239)
                 ORDER BY s.name, t.name, c.column_id
             ";
+            $consultaColumnas = sqlsrvBuscarTexto($conn, $sqlColumnas, array());
 
-            $columnas = $pdo->query($sqlColumnas)->fetchAll(PDO::FETCH_ASSOC);
-
-            foreach ($columnas as $columna) {
-                $tabla = '[' . str_replace(']', ']]', $columna['schema_name']) . '].[ '
-                    . str_replace(']', ']]', $columna['table_name']) . ']';
-                $tabla = str_replace('[ ', '[', $tabla);
-                $tabla = str_replace(' ]', ']', $tabla);
-
-                $nombreColumna = '[' . str_replace(']', ']]', $columna['column_name']) . ']';
-
-                $sql = "SELECT TOP (100) * FROM {$tabla}
-                        WHERE CAST({$nombreColumna} AS NVARCHAR(MAX)) LIKE :busqueda";
-
-                try {
-                    $consulta = $pdo->prepare($sql);
-                    $consulta->execute([':busqueda' => '%' . $valorBusqueda . '%']);
-                    $filas = $consulta->fetchAll(PDO::FETCH_ASSOC);
-
-                    if ($filas) {
-                        $resultados[] = [
-                            'tabla' => $columna['schema_name'] . '.' . $columna['table_name'],
-                            'columna' => $columna['column_name'],
-                            'filas' => $filas,
-                        ];
-                    }
-                } catch (Throwable $e) {
-                    // Continúa con las demás tablas si una consulta falla.
-                    error_log($e->__toString());
+            while ($columna = sqlsrv_fetch_array($consultaColumnas, SQLSRV_FETCH_ASSOC)) {
+                $tabla = identificadorSql($columna['schema_name']) . '.' .
+                    identificadorSql($columna['table_name']);
+                $nombreColumna = identificadorSql($columna['column_name']);
+                $sql = 'SELECT TOP (100) * FROM ' . $tabla .
+                    ' WHERE CAST(' . $nombreColumna . ' AS NVARCHAR(MAX)) LIKE ?';
+                $consulta = sqlsrvBuscarTexto($conn, $sql, array('%' . $valorBusqueda . '%'));
+                $filas = array();
+                while ($fila = sqlsrv_fetch_array($consulta, SQLSRV_FETCH_ASSOC)) {
+                    $filas[] = $fila;
+                }
+                if ($filas) {
+                    $resultados[] = array(
+                        'tabla' => $columna['schema_name'] . '.' . $columna['table_name'],
+                        'columna' => $columna['column_name'],
+                        'filas' => $filas
+                    );
                 }
             }
-        } catch (Throwable $e) {
-            error_log($e->__toString());
-            $error = $e instanceof RuntimeException
-                ? $e->getMessage()
-                : 'Ocurrió un error al realizar la búsqueda.';
+        } catch (Exception $e) {
+            error_log($e->getMessage());
+            error_log(print_r(sqlsrv_errors(), true));
+            $error = 'Ocurrió un error al realizar la búsqueda.';
         }
     }
 }
@@ -122,7 +134,7 @@ if ($valorBusqueda !== '') {
                     <thead>
                         <tr>
                             <?php foreach (array_keys($resultado['filas'][0]) as $nombreColumna): ?>
-                                <th><?= escapar((string)$nombreColumna) ?></th>
+                                <th><?= escapar($nombreColumna) ?></th>
                             <?php endforeach; ?>
                         </tr>
                     </thead>
@@ -130,7 +142,7 @@ if ($valorBusqueda !== '') {
                         <?php foreach ($resultado['filas'] as $fila): ?>
                             <tr>
                                 <?php foreach ($fila as $valor): ?>
-                                    <td><?= escapar((string)$valor) ?></td>
+                                    <td><?= escapar($valor) ?></td>
                                 <?php endforeach; ?>
                             </tr>
                         <?php endforeach; ?>

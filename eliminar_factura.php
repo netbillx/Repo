@@ -1,127 +1,128 @@
 <?php
-declare(strict_types=1);
-
+/* Compatible con PHP 5.6.30. */
 session_start();
 
-if (!isset($_SESSION['csrf'])) {
-    $_SESSION['csrf'] = bin2hex(random_bytes(32));
+function crearTokenCsrf()
+{
+    $fuerte = false;
+    $bytes = openssl_random_pseudo_bytes(32, $fuerte);
+    if ($bytes === false || !$fuerte) {
+        throw new RuntimeException('No se pudo generar un token seguro.');
+    }
+    return bin2hex($bytes);
 }
 
-$tablas = [
-    'notascobro' => ['tabla' => 'notascobro', 'clave' => 'notnro'],
-    'recibos' => ['tabla' => 'recibos', 'clave' => 'Numero_Recibo'],
-];
+function escapar($valor)
+{
+    return htmlspecialchars((string)$valor, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
 
+function ejecutarSqlsrv($conexion, $sql, $parametros)
+{
+    $sentencia = sqlsrv_query($conexion, $sql, $parametros);
+    if ($sentencia === false) {
+        throw new RuntimeException('Error al consultar la base de datos.');
+    }
+    return $sentencia;
+}
+
+$tablas = array(
+    'notascobro' => array('tabla' => 'notascobro', 'clave' => 'notnro'),
+    'recibos' => array('tabla' => 'recibos', 'clave' => 'Numero_Recibo')
+);
 $error = null;
 $mensaje = null;
-$resultados = [];
-$busqueda = trim((string)($_POST['busqueda'] ?? $_GET['q'] ?? ''));
+$resultados = array();
+$busqueda = '';
+if (isset($_POST['busqueda'])) {
+    $busqueda = trim((string)$_POST['busqueda']);
+} elseif (isset($_GET['q'])) {
+    $busqueda = trim((string)$_GET['q']);
+}
+
+if (!isset($_SESSION['csrf'])) {
+    try {
+        $_SESSION['csrf'] = crearTokenCsrf();
+    } catch (Exception $e) {
+        error_log($e->getMessage());
+        die('No se pudo iniciar el formulario de forma segura.');
+    }
+}
+
+$transaccionActiva = false;
 
 try {
-    $servidor = getenv('DB_SERVER');
-    $baseDatos = getenv('DB_NAME');
-    $usuario = getenv('DB_USER');
-    $contrasena = getenv('DB_PASSWORD');
-
-    if (!$servidor || !$baseDatos || !$usuario || $contrasena === false) {
-        throw new RuntimeException('Faltan variables de entorno para la conexión.');
-    }
-
-    $pdo = new PDO(
-        "sqlsrv:Server={$servidor};Database={$baseDatos}",
-        $usuario,
-        $contrasena,
-        [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_EMULATE_PREPARES => false,
-        ]
-    );
+    require_once __DIR__ . '/conexion.php';
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['eliminar'])) {
         if (!isset($_POST['csrf']) || !hash_equals($_SESSION['csrf'], (string)$_POST['csrf'])) {
             throw new RuntimeException('La sesión del formulario no es válida. Recarga la página.');
         }
-
         if ($busqueda === '' || !preg_match('/^\d{1,40}$/', $busqueda)) {
             throw new RuntimeException('Escribe un número de control válido antes de eliminar.');
         }
-
-        $pdo->beginTransaction();
-        $eliminados = [];
+        if (sqlsrv_begin_transaction($conn) === false) {
+            throw new RuntimeException('No se pudo iniciar la transacción.');
+        }
+        $transaccionActiva = true;
+        $eliminados = array();
 
         foreach ($tablas as $nombre => $config) {
-            $seleccionados = $_POST[$nombre] ?? [];
-
+            $seleccionados = isset($_POST[$nombre]) ? $_POST[$nombre] : array();
             if (!is_array($seleccionados) || count($seleccionados) === 0) {
                 $eliminados[$nombre] = 0;
                 continue;
             }
 
-            $idsSolicitados = [];
+            $idsSolicitados = array();
             foreach ($seleccionados as $id) {
                 $id = (string)$id;
                 if (preg_match('/^\d{1,18}$/', $id)) {
                     $idsSolicitados[$id] = $id;
                 }
             }
-
             if (!$idsSolicitados) {
                 $eliminados[$nombre] = 0;
                 continue;
             }
 
-            $sqlVerificar = sprintf(
-                'SELECT TOP (100) [%s]
-                 FROM [dbo].[%s]
-                 WHERE CAST([nrocontrolimp] AS NVARCHAR(255)) LIKE :needle
-                 ORDER BY [%s]',
-                $config['clave'],
-                $config['tabla'],
-                $config['clave']
-            );
+            $tablaSql = '[dbo].[' . str_replace(']', ']]', $config['tabla']) . ']';
+            $claveSql = '[' . str_replace(']', ']]', $config['clave']) . ']';
+            $sqlVerificar = 'SELECT TOP (100) ' . $claveSql .
+                ' FROM ' . $tablaSql .
+                ' WHERE CAST([nrocontrolimp] AS NVARCHAR(255)) LIKE ? ORDER BY ' . $claveSql;
+            $verificar = ejecutarSqlsrv($conn, $sqlVerificar, array('%' . $busqueda . '%'));
+            $idsVisibles = array();
+            while ($fila = sqlsrv_fetch_array($verificar, SQLSRV_FETCH_NUMERIC)) {
+                $idsVisibles[] = (string)$fila[0];
+            }
 
-            $verificar = $pdo->prepare($sqlVerificar);
-            $verificar->execute([':needle' => '%' . $busqueda . '%']);
-            $idsVisibles = array_map('strval', $verificar->fetchAll(PDO::FETCH_COLUMN));
-
-            $idsAEliminar = array_values(array_intersect(
-                array_keys($idsSolicitados),
-                $idsVisibles
-            ));
-
+            $idsAEliminar = array_values(array_intersect(array_values($idsSolicitados), $idsVisibles));
             if (!$idsAEliminar) {
                 $eliminados[$nombre] = 0;
                 continue;
             }
 
-            $marcadores = [];
-            $parametros = [':needle' => '%' . $busqueda . '%'];
-
-            foreach ($idsAEliminar as $i => $id) {
-                $marcador = ':id' . $i;
-                $marcadores[] = $marcador;
-                $parametros[$marcador] = $id;
-            }
-
-            $sqlEliminar = sprintf(
-                'DELETE FROM [dbo].[%s]
-                 WHERE [%s] IN (%s)
-                   AND CAST([nrocontrolimp] AS NVARCHAR(255)) LIKE :needle',
-                $config['tabla'],
-                $config['clave'],
-                implode(', ', $marcadores)
-            );
-
-            $eliminar = $pdo->prepare($sqlEliminar);
-            $eliminar->execute($parametros);
-            $eliminados[$nombre] = $eliminar->rowCount();
+            $marcadores = array_fill(0, count($idsAEliminar), '?');
+            $parametros = $idsAEliminar;
+            $parametros[] = '%' . $busqueda . '%';
+            $sqlEliminar = 'DELETE FROM ' . $tablaSql .
+                ' WHERE ' . $claveSql . ' IN (' . implode(', ', $marcadores) . ')' .
+                ' AND CAST([nrocontrolimp] AS NVARCHAR(255)) LIKE ?';
+            $eliminar = ejecutarSqlsrv($conn, $sqlEliminar, $parametros);
+            $eliminados[$nombre] = sqlsrv_rows_affected($eliminar);
         }
 
-        $pdo->commit();
+        if (sqlsrv_commit($conn) === false) {
+            throw new RuntimeException('No se pudo confirmar la eliminación.');
+        }
+        $transaccionActiva = false;
+        $cantidadNotas = isset($eliminados['notascobro']) ? $eliminados['notascobro'] : 0;
+        $cantidadRecibos = isset($eliminados['recibos']) ? $eliminados['recibos'] : 0;
         $mensaje = sprintf(
             'Eliminación completada: %d registro(s) de notascobro y %d de recibos.',
-            $eliminados['notascobro'] ?? 0,
-            $eliminados['recibos'] ?? 0
+            $cantidadNotas,
+            $cantidadRecibos
         );
     }
 
@@ -129,38 +130,32 @@ try {
         if (!preg_match('/^\d{1,40}$/', $busqueda)) {
             throw new RuntimeException('La búsqueda debe contener solo dígitos.');
         }
-
         foreach ($tablas as $nombre => $config) {
-            $sql = sprintf(
-                'SELECT TOP (100) [%s] AS [id],
-                        CAST([nrocontrolimp] AS NVARCHAR(255)) AS [control]
-                 FROM [dbo].[%s]
-                 WHERE CAST([nrocontrolimp] AS NVARCHAR(255)) LIKE :needle
-                 ORDER BY [%s]',
-                $config['clave'],
-                $config['tabla'],
-                $config['clave']
-            );
-
-            $consulta = $pdo->prepare($sql);
-            $consulta->execute([':needle' => '%' . $busqueda . '%']);
-            $resultados[$nombre] = $consulta->fetchAll(PDO::FETCH_ASSOC);
+            $tablaSql = '[dbo].[' . str_replace(']', ']]', $config['tabla']) . ']';
+            $claveSql = '[' . str_replace(']', ']]', $config['clave']) . ']';
+            $sql = 'SELECT TOP (100) ' . $claveSql . ' AS [id], ' .
+                'CAST([nrocontrolimp] AS NVARCHAR(255)) AS [control] ' .
+                'FROM ' . $tablaSql . ' ' .
+                'WHERE CAST([nrocontrolimp] AS NVARCHAR(255)) LIKE ? ' .
+                'ORDER BY ' . $claveSql;
+            $consulta = ejecutarSqlsrv($conn, $sql, array('%' . $busqueda . '%'));
+            $resultados[$nombre] = array();
+            while ($fila = sqlsrv_fetch_array($consulta, SQLSRV_FETCH_ASSOC)) {
+                $resultados[$nombre][] = $fila;
+            }
         }
     }
-} catch (Throwable $e) {
-    if (isset($pdo) && $pdo->inTransaction()) {
-        $pdo->rollBack();
+} catch (Exception $e) {
+    if ($transaccionActiva && isset($conn)) {
+        sqlsrv_rollback($conn);
     }
-
-    error_log($e->__toString());
+    error_log($e->getMessage());
+    if (function_exists('sqlsrv_errors')) {
+        error_log(print_r(sqlsrv_errors(), true));
+    }
     $error = $e instanceof RuntimeException
         ? $e->getMessage()
         : 'Ocurrió un error. Revisa el log del servidor o la conexión a la base de datos.';
-}
-
-function escapar(string $valor): string
-{
-    return htmlspecialchars($valor, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 ?>
 <!doctype html>
@@ -188,12 +183,12 @@ function escapar(string $valor): string
         <button type="submit">Buscar</button>
     </form>
 
-    <?php if ($busqueda !== '' && $resultados): ?>
+    <?php if ($busqueda !== '' && $resultados && !$error): ?>
         <form method="post" onsubmit="return confirm('¿Confirmas eliminar únicamente los registros seleccionados?');">
             <input type="hidden" name="csrf" value="<?= escapar($_SESSION['csrf']) ?>">
             <input type="hidden" name="busqueda" value="<?= escapar($busqueda) ?>">
 
-            <?php foreach (['notascobro' => 'Notas de cobro', 'recibos' => 'Recibos'] as $nombre => $titulo): ?>
+            <?php foreach (array('notascobro' => 'Notas de cobro', 'recibos' => 'Recibos') as $nombre => $titulo): ?>
                 <h2><?= escapar($titulo) ?></h2>
 
                 <?php if (empty($resultados[$nombre])): ?>
@@ -213,10 +208,10 @@ function escapar(string $valor): string
                                     <td>
                                         <input type="checkbox"
                                                name="<?= escapar($nombre) ?>[]"
-                                               value="<?= escapar((string)$fila['id']) ?>">
+                                               value="<?= escapar($fila['id']) ?>">
                                     </td>
-                                    <td><?= escapar((string)$fila['id']) ?></td>
-                                    <td><?= escapar((string)$fila['control']) ?></td>
+                                    <td><?= escapar($fila['id']) ?></td>
+                                    <td><?= escapar($fila['control']) ?></td>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>
@@ -229,4 +224,3 @@ function escapar(string $valor): string
     <?php endif; ?>
 </body>
 </html>
-
