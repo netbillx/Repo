@@ -1,5 +1,10 @@
 <?php
 /* Compatible con PHP 5.6.30. */
+$zonaHoraria = getenv('APP_TIMEZONE');
+if ($zonaHoraria === false || $zonaHoraria === '') {
+    $zonaHoraria = 'UTC';
+}
+date_default_timezone_set($zonaHoraria);
 session_start();
 
 function crearTokenCsrf()
@@ -14,6 +19,11 @@ function crearTokenCsrf()
 
 function escapar($valor)
 {
+    if ($valor instanceof DateTimeInterface) {
+        $valor = $valor->format('Y-m-d H:i:s');
+    } elseif (is_object($valor) && !method_exists($valor, '__toString')) {
+        $valor = '[valor no imprimible]';
+    }
     return htmlspecialchars((string)$valor, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
