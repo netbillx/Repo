@@ -199,109 +199,165 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Listado de clientes</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <style>
+        body { background-color: #f5f7fb; }
+        .page-header { background: linear-gradient(135deg, #0d6efd, #0b5ed7); }
         .filtros-sectores {
             display: grid;
-            grid-template-columns: repeat(4, minmax(180px, 1fr));
-            gap: 6px 12px;
-            max-height: 220px;
+            grid-template-columns: repeat(4, minmax(160px, 1fr));
+            gap: 8px 14px;
+            max-height: 240px;
             overflow-y: auto;
-            border: 1px solid #ccc;
-            padding: 10px;
+            padding: 1rem;
+            background: #fff;
+            border: 1px solid #dee2e6;
+            border-radius: .5rem;
         }
-        .filtros-sectores label {
-            white-space: normal;
+        .filtros-sectores .form-check { min-width: 0; }
+        .filtros-sectores .form-check-label { overflow-wrap: anywhere; }
+        .seleccionar-todos { font-weight: 600; }
+        .table thead th { white-space: nowrap; }
+        @media (max-width: 992px) {
+            .filtros-sectores { grid-template-columns: repeat(3, minmax(150px, 1fr)); }
         }
-        .seleccionar-todos {
-            display: block;
-            margin-bottom: 8px;
-            font-weight: bold;
+        @media (max-width: 768px) {
+            .filtros-sectores { grid-template-columns: repeat(2, minmax(140px, 1fr)); }
         }
-        @media (max-width: 900px) {
-            .filtros-sectores { grid-template-columns: repeat(2, minmax(160px, 1fr)); }
-        }
-        @media (max-width: 500px) {
+        @media (max-width: 480px) {
             .filtros-sectores { grid-template-columns: 1fr; }
         }
     </style>
 </head>
 <body>
-    <h1>Listado de clientes</h1>
+    <header class="page-header text-white py-4 mb-4 shadow-sm">
+        <div class="container">
+            <h1 class="h2 mb-1">Listado de clientes</h1>
+            <p class="mb-0 opacity-75">Consulta clientes, sectores y deuda pendiente</p>
+        </div>
+    </header>
 
-    <?php if ($error): ?>
-        <p role="alert"><?= escapar($error) ?></p>
-    <?php endif; ?>
+    <main class="container pb-5">
+        <?php if ($error): ?>
+            <div class="alert alert-danger" role="alert"><?= escapar($error) ?></div>
+        <?php endif; ?>
 
-    <form method="get">
-        <label for="q">Buscar:</label>
-        <input id="q" name="q" type="search" maxlength="100"
-               value="<?= escapar($valorBusqueda) ?>"
-               placeholder="Número, razón social, sector o ciudad">
-
-        <label for="estado">Estado:</label>
-        <select id="estado" name="estado">
-            <option value=""<?= $estadoFiltro === '' ? ' selected' : '' ?>>Todos</option>
-            <option value="Activo"<?= $estadoFiltro === 'Activo' ? ' selected' : '' ?>>Activos</option>
-            <option value="Inactivo"<?= $estadoFiltro === 'Inactivo' ? ' selected' : '' ?>>Inactivos</option>
-        </select>
-
-        <fieldset>
-            <legend>Sector:</legend>
-            <label class="seleccionar-todos">
-                <input type="checkbox" id="seleccionar-todos">
-                Seleccionar todas las zonas
-            </label>
-            <div class="filtros-sectores">
-                <?php foreach ($sectores as $sector): ?>
-                    <label>
-                        <input type="checkbox" class="sector-checkbox" name="sector[]" value="<?= escapar($sector) ?>"
-                               <?= isset($sectoresSeleccionados[$sector]) ? ' checked' : '' ?>>
-                        <?= escapar($sector) ?>
-                    </label>
-                <?php endforeach; ?>
+        <section class="card shadow-sm mb-4">
+            <div class="card-header bg-white py-3">
+                <h2 class="h5 mb-0">Filtros</h2>
             </div>
-        </fieldset>
+            <div class="card-body">
+                <form method="get">
+                    <div class="row g-3 align-items-end mb-4">
+                        <div class="col-12 col-lg-6">
+                            <label for="q" class="form-label">Buscar</label>
+                            <input id="q" name="q" type="search" class="form-control" maxlength="100"
+                                   value="<?= escapar($valorBusqueda) ?>"
+                                   placeholder="Número, razón social, sector o ciudad">
+                        </div>
+                        <div class="col-12 col-sm-6 col-lg-3">
+                            <label for="estado" class="form-label">Estado</label>
+                            <select id="estado" name="estado" class="form-select">
+                                <option value=""<?= $estadoFiltro === '' ? ' selected' : '' ?>>Todos</option>
+                                <option value="Activo"<?= $estadoFiltro === 'Activo' ? ' selected' : '' ?>>Activos</option>
+                                <option value="Inactivo"<?= $estadoFiltro === 'Inactivo' ? ' selected' : '' ?>>Inactivos</option>
+                            </select>
+                        </div>
+                    </div>
 
-        <button type="submit">Filtrar</button>
-        <button type="submit" name="exportar" value="excel">Exportar a Excel (.xls)</button>
-        <a href="clientes.php">Limpiar</a>
-    </form>
+                    <fieldset class="mb-4">
+                        <legend class="fs-6 fw-semibold mb-2">Sectores</legend>
+                        <div class="form-check seleccionar-todos mb-2">
+                            <input type="checkbox" class="form-check-input" id="seleccionar-todos">
+                            <label class="form-check-label" for="seleccionar-todos">Seleccionar todas las zonas</label>
+                        </div>
+                        <div class="filtros-sectores">
+                            <?php foreach ($sectores as $indice => $sector): ?>
+                                <div class="form-check">
+                                    <input type="checkbox" class="form-check-input sector-checkbox"
+                                           id="sector-<?= (int)$indice ?>" name="sector[]"
+                                           value="<?= escapar($sector) ?>"
+                                           <?= isset($sectoresSeleccionados[$sector]) ? ' checked' : '' ?>>
+                                    <label class="form-check-label" for="sector-<?= (int)$indice ?>"><?= escapar($sector) ?></label>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    </fieldset>
 
-    <p>Clientes encontrados: <?= count($clientes) ?></p>
-    <p><strong>Total deuda según filtros: <?= escapar(formatoMoneda($totalDeuda)) ?></strong></p>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="submit" class="btn btn-primary">Filtrar</button>
+                        <button type="submit" name="exportar" value="excel" class="btn btn-success">Exportar a Excel</button>
+                        <a href="clientes.php" class="btn btn-outline-secondary">Limpiar filtros</a>
+                    </div>
+                </form>
+            </div>
+        </section>
 
-    <table border="1" cellpadding="6" cellspacing="0">
-        <thead>
-            <tr>
-                <th>Número</th>
-                <th>Razón social</th>
-                <th>Sector</th>
-                <th>Ciudad</th>
-                <th>Estado</th>
-                <th>Estado Internet</th>
-                <th>Deuda</th>
-            </tr>
-        </thead>
-        <tbody>
-            <?php foreach ($clientes as $cliente): ?>
-                <tr>
-                    <td><?= escapar($cliente['Num_Cliente']) ?></td>
-                    <td><?= escapar($cliente['razonsocial']) ?></td>
-                    <td><?= escapar($cliente['txtsector']) ?></td>
-                    <td><?= escapar($cliente['txtciudad']) ?></td>
-                    <td><?= escapar($cliente['Estado_Cliente']) ?></td>
-                    <td><?= escapar($cliente['Estado_Cliente_Internet']) ?></td>
-                    <td><?= escapar(formatoMoneda(isset($cliente['Deuda']) ? $cliente['Deuda'] : 0)) ?></td>
-                </tr>
-            <?php endforeach; ?>
+        <div class="row g-3 mb-3">
+            <div class="col-12 col-md-6">
+                <div class="card shadow-sm h-100">
+                    <div class="card-body">
+                        <div class="text-secondary small">Clientes encontrados</div>
+                        <div class="fs-3 fw-semibold"><?= count($clientes) ?></div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-md-6">
+                <div class="card shadow-sm h-100 border-primary">
+                    <div class="card-body">
+                        <div class="text-secondary small">Total deuda según filtros</div>
+                        <div class="fs-3 fw-bold text-primary"><?= escapar(formatoMoneda($totalDeuda)) ?></div>
+                    </div>
+                </div>
+            </div>
+        </div>
 
-            <?php if (count($clientes) === 0): ?>
-                <tr>
-                    <td colspan="7"><?= $error ? 'Sin resultados disponibles.' : 'No se encontraron clientes.' ?></td>
-                </tr>
-            <?php endif; ?>
-        </tbody>
-    </table>
+        <section class="card shadow-sm">
+            <div class="card-header bg-white py-3">
+                <h2 class="h5 mb-0">Resultados</h2>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-striped table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Número</th>
+                            <th>Razón social</th>
+                            <th>Sector</th>
+                            <th>Ciudad</th>
+                            <th>Estado</th>
+                            <th>Estado Internet</th>
+                            <th class="text-end">Deuda</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($clientes as $cliente): ?>
+                            <tr>
+                                <td><?= escapar($cliente['Num_Cliente']) ?></td>
+                                <td><?= escapar($cliente['razonsocial']) ?></td>
+                                <td><?= escapar($cliente['txtsector']) ?></td>
+                                <td><?= escapar($cliente['txtciudad']) ?></td>
+                                <td>
+                                    <span class="badge <?= $cliente['Estado_Cliente'] === 'Activo' ? 'text-bg-success' : 'text-bg-secondary' ?>">
+                                        <?= escapar($cliente['Estado_Cliente']) ?>
+                                    </span>
+                                </td>
+                                <td><?= escapar($cliente['Estado_Cliente_Internet']) ?></td>
+                                <td class="text-end text-nowrap"><?= escapar(formatoMoneda(isset($cliente['Deuda']) ? $cliente['Deuda'] : 0)) ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+
+                        <?php if (count($clientes) === 0): ?>
+                            <tr>
+                                <td colspan="7" class="text-center text-secondary py-4">
+                                    <?= $error ? 'Sin resultados disponibles.' : 'No se encontraron clientes.' ?>
+                                </td>
+                            </tr>
+                        <?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
 
     <script>
         (function () {
