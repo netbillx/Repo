@@ -287,7 +287,7 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
                     <div class="d-flex flex-wrap gap-2">
                         <button type="submit" class="btn btn-primary">Filtrar</button>
                         <button type="submit" name="exportar" value="excel" class="btn btn-success">Exportar a Excel</button>
-                        <a href="clientes.php" class="btn btn-outline-secondary">Limpiar filtros</a>
+                        <a href="index.php" class="btn btn-outline-secondary">Limpiar filtros</a>
                     </div>
                 </form>
             </div>
