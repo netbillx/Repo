@@ -65,6 +65,7 @@ if ($estadoFiltro !== '' && $estadoFiltro !== 'Activo' && $estadoFiltro !== 'Ina
 $error = null;
 $clientes = array();
 $sectores = array();
+$totalDeuda = 0;
 
 if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
     $error = 'La búsqueda no puede superar 100 caracteres.';
@@ -157,8 +158,10 @@ if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
     } else {
         while ($fila = sqlsrv_fetch_array($consulta, SQLSRV_FETCH_ASSOC)) {
             $clientes[] = $fila;
+            $totalDeuda += isset($fila['Deuda']) ? (float)$fila['Deuda'] : 0;
         }
         sqlsrv_free_stmt($consulta);
+        $totalDeuda = round($totalDeuda, 2);
     }
 }
 
@@ -186,7 +189,7 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
         echo '</tr>';
     }
 
-    echo '</tbody></table></body></html>';
+    echo '</tbody><tfoot><tr><th colspan="6">Total deuda según filtros</th><th>' . escapar(formatoMoneda($totalDeuda)) . '</th></tr></tfoot></table></body></html>';
     exit;
 }
 ?>
@@ -234,6 +237,7 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
     </form>
 
     <p>Clientes encontrados: <?= count($clientes) ?></p>
+    <p><strong>Total deuda según filtros: <?= escapar(formatoMoneda($totalDeuda)) ?></strong></p>
 
     <table border="1" cellpadding="6" cellspacing="0">
         <thead>
