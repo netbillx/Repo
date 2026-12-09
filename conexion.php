@@ -1,13 +1,12 @@
 <?php
-/*
- * Conexion SQL Server compatible con PHP 5.6.
- * Requiere la extension SQLSRV compatible con PHP 5.6, x86, Thread Safe y VC11.
+/* Compatible con PHP 5.6.30.
+ * Requiere la extensión SQLSRV compatible con PHP 5.6, x86, Thread Safe y VC11.
  * Configure DB_SERVER, DB_NAME, DB_USER y DB_PASSWORD en el entorno de Apache.
  */
 
 if (!function_exists('sqlsrv_connect')) {
-    error_log('La extension SQLSRV no esta instalada o habilitada.');
-    die('No se pudo conectar a la base de datos. Revise la configuracion del servidor.');
+    error_log('La extensión SQLSRV no está instalada o habilitada.');
+    die('No se pudo conectar a la base de datos. Revise el log del servidor.');
 }
 
 $serverName = getenv('DB_SERVER');
@@ -18,16 +17,17 @@ $password = getenv('DB_PASSWORD');
 if ($serverName === false || $serverName === '' ||
     $database === false || $database === '' ||
     $username === false || $username === '' ||
-    $password === false) {
+    $password === false || $password === '') {
     error_log('Faltan variables de entorno DB_SERVER, DB_NAME, DB_USER o DB_PASSWORD.');
-    die('No se pudo conectar a la base de datos. Revise la configuracion del servidor.');
+    die('No se pudo conectar a la base de datos. Revise el log del servidor.');
 }
 
 $connectionOptions = array(
     'Database' => $database,
     'UID' => $username,
     'PWD' => $password,
-    'CharacterSet' => 'UTF-8'
+    'CharacterSet' => 'UTF-8',
+    'LoginTimeout' => 10
 );
 
 $conn = sqlsrv_connect($serverName, $connectionOptions);

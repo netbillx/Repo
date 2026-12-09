@@ -165,7 +165,7 @@ if ($valorBusqueda !== '' && function_exists('mb_strlen') && mb_strlen($valorBus
 
             <?php if (count($clientes) === 0): ?>
                 <tr>
-                    <td colspan="6">No se encontraron clientes.</td>
+                    <td colspan="6"><?= $error ? 'Sin resultados disponibles.' : 'No se encontraron clientes.' ?></td>
                 </tr>
             <?php endif; ?>
         </tbody>
