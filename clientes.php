@@ -212,6 +212,11 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
         .filtros-sectores label {
             white-space: normal;
         }
+        .seleccionar-todos {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: bold;
+        }
         @media (max-width: 900px) {
             .filtros-sectores { grid-template-columns: repeat(2, minmax(160px, 1fr)); }
         }
@@ -242,10 +247,14 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
 
         <fieldset>
             <legend>Sector:</legend>
+            <label class="seleccionar-todos">
+                <input type="checkbox" id="seleccionar-todos">
+                Seleccionar todas las zonas
+            </label>
             <div class="filtros-sectores">
                 <?php foreach ($sectores as $sector): ?>
                     <label>
-                        <input type="checkbox" name="sector[]" value="<?= escapar($sector) ?>"
+                        <input type="checkbox" class="sector-checkbox" name="sector[]" value="<?= escapar($sector) ?>"
                                <?= isset($sectoresSeleccionados[$sector]) ? ' checked' : '' ?>>
                         <?= escapar($sector) ?>
                     </label>
@@ -293,5 +302,36 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
             <?php endif; ?>
         </tbody>
     </table>
+
+    <script>
+        (function () {
+            var seleccionarTodos = document.getElementById('seleccionar-todos');
+            var sectores = document.querySelectorAll('.sector-checkbox');
+
+            function actualizarSeleccionTodos() {
+                var marcados = 0;
+                for (var i = 0; i < sectores.length; i++) {
+                    if (sectores[i].checked) {
+                        marcados++;
+                    }
+                }
+                seleccionarTodos.checked = (marcados === sectores.length && sectores.length > 0);
+                seleccionarTodos.indeterminate = (marcados > 0 && marcados < sectores.length);
+            }
+
+            seleccionarTodos.addEventListener('change', function () {
+                for (var i = 0; i < sectores.length; i++) {
+                    sectores[i].checked = seleccionarTodos.checked;
+                }
+                seleccionarTodos.indeterminate = false;
+            });
+
+            for (var i = 0; i < sectores.length; i++) {
+                sectores[i].addEventListener('change', actualizarSeleccionTodos);
+            }
+
+            actualizarSeleccionTodos();
+        }());
+    </script>
 </body>
 </html>
