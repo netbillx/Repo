@@ -359,7 +359,7 @@ if (isset($_GET['exportar']) && ($_GET['exportar'] === 'excel' || $_GET['exporta
                         <button type="submit" class="btn btn-primary">Filtrar</button>
                         <button type="submit" name="exportar" value="excel" class="btn btn-success">Exportar vista a Excel</button>
                         <button type="submit" name="exportar" value="sin_nombre" class="btn btn-warning">Excel de contratos sin nombre</button>
-                        <a href="clientes.php" class="btn btn-outline-secondary">Limpiar filtros</a>
+                        <a href="index.php" class="btn btn-outline-secondary">Limpiar filtros</a>
                     </div>
                 </form>
             </div>
