@@ -28,6 +28,14 @@ function escapar($valor)
     return htmlspecialchars((string)$valor, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+function formatoMoneda($valor)
+{
+    if (!is_numeric($valor)) {
+        $valor = 0;
+    }
+    return number_format((float)$valor, 2, '.', ',');
+}
+
 if (!isset($_SESSION['csrf'])) {
     try {
         $_SESSION['csrf'] = crearTokenCsrf();
@@ -76,13 +84,21 @@ if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
 
     $sql = "
         SELECT
-            Num_Cliente,
-            LTRIM(RTRIM(razonsocial)) AS razonsocial,
-            LTRIM(RTRIM(txtsector)) AS txtsector,
-            LTRIM(RTRIM(txtciudad)) AS txtciudad,
-            Estado_Cliente,
-            Estado_Cliente_Internet
-        FROM dbo.clientes
+            c.Num_Cliente,
+            LTRIM(RTRIM(c.razonsocial)) AS razonsocial,
+            LTRIM(RTRIM(c.txtsector)) AS txtsector,
+            LTRIM(RTRIM(c.txtciudad)) AS txtciudad,
+            c.Estado_Cliente,
+            c.Estado_Cliente_Internet,
+            ISNULL(d.Deuda, 0) AS Deuda
+        FROM dbo.clientes AS c
+        OUTER APPLY (
+            SELECT ROUND(SUM(n.notsaldo), 2) AS Deuda
+            FROM dbo.notasmensuales AS n
+            WHERE n.Num_Cliente = c.Num_Cliente
+              AND ISNULL(n.notsaldo, 0) > 0.01
+              AND (n.notanulada IS NULL OR n.notanulada = 0)
+        ) AS d
         WHERE 1 = 1
     ";
 
@@ -91,10 +107,10 @@ if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
     if ($valorBusqueda !== '') {
         $sql .= "
             AND (
-                CAST(Num_Cliente AS NVARCHAR(100)) LIKE ?
-                OR razonsocial LIKE ?
-                OR txtsector LIKE ?
-                OR txtciudad LIKE ?
+                CAST(c.Num_Cliente AS NVARCHAR(100)) LIKE ?
+                OR c.razonsocial LIKE ?
+                OR c.txtsector LIKE ?
+                OR c.txtciudad LIKE ?
             )
         ";
         $termino = '%' . $valorBusqueda . '%';
@@ -105,27 +121,27 @@ if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
     }
 
     if ($estadoFiltro !== '') {
-        $sql .= ' AND Estado_Cliente = ?';
+        $sql .= ' AND c.Estado_Cliente = ?';
         $parametros[] = array($estadoFiltro, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
     }
 
     if ($sectorFiltro !== '') {
-        $sql .= ' AND LTRIM(RTRIM(txtsector)) = ?';
+        $sql .= ' AND LTRIM(RTRIM(c.txtsector)) = ?';
         $parametros[] = array($sectorFiltro, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
     }
 
     $sql .= "
         ORDER BY
-            CASE WHEN ISNUMERIC(LTRIM(RTRIM(CAST(Num_Cliente AS NVARCHAR(100))))) = 1 THEN 0 ELSE 1 END ASC,
-            CASE WHEN ISNUMERIC(LTRIM(RTRIM(CAST(Num_Cliente AS NVARCHAR(100))))) = 1
-                 THEN CONVERT(BIGINT, LTRIM(RTRIM(CAST(Num_Cliente AS NVARCHAR(100))))) ELSE 0 END ASC,
-            Num_Cliente ASC
+            CASE WHEN ISNUMERIC(LTRIM(RTRIM(CAST(c.Num_Cliente AS NVARCHAR(100))))) = 1 THEN 0 ELSE 1 END ASC,
+            CASE WHEN ISNUMERIC(LTRIM(RTRIM(CAST(c.Num_Cliente AS NVARCHAR(100))))) = 1
+                 THEN CONVERT(BIGINT, LTRIM(RTRIM(CAST(c.Num_Cliente AS NVARCHAR(100))))) ELSE 0 END ASC,
+            c.Num_Cliente ASC
     ";
 
     $consulta = sqlsrv_query($conn, $sql, $parametros);
     if ($consulta === false) {
         $errores = sqlsrv_errors();
-        error_log('Error SQL al consultar clientes: ' . print_r($errores, true));
+        error_log('Error SQL al consultar clientes y deudas: ' . print_r($errores, true));
         $error = 'Ocurrió un error al consultar los clientes.';
     } else {
         while ($fila = sqlsrv_fetch_array($consulta, SQLSRV_FETCH_ASSOC)) {
@@ -142,7 +158,7 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
     header('Pragma: no-cache');
 
     echo "\xEF\xBB\xBF";
-    echo "Número\tRazón social\tSector\tCiudad\tEstado\tEstado Internet\r\n";
+    echo "Número\tRazón social\tSector\tCiudad\tEstado\tEstado Internet\tDeuda\r\n";
 
     foreach ($clientes as $cliente) {
         echo implode("\t", array(
@@ -151,7 +167,8 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
             str_replace(array("\t", "\r", "\n"), ' ', (string)$cliente['txtsector']),
             str_replace(array("\t", "\r", "\n"), ' ', (string)$cliente['txtciudad']),
             str_replace(array("\t", "\r", "\n"), ' ', (string)$cliente['Estado_Cliente']),
-            str_replace(array("\t", "\r", "\n"), ' ', (string)$cliente['Estado_Cliente_Internet'])
+            str_replace(array("\t", "\r", "\n"), ' ', (string)$cliente['Estado_Cliente_Internet']),
+            formatoMoneda(isset($cliente['Deuda']) ? $cliente['Deuda'] : 0)
         )) . "\r\n";
     }
     exit;
@@ -208,6 +225,7 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
                 <th>Ciudad</th>
                 <th>Estado</th>
                 <th>Estado Internet</th>
+                <th>Deuda</th>
             </tr>
         </thead>
         <tbody>
@@ -219,12 +237,13 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
                     <td><?= escapar($cliente['txtciudad']) ?></td>
                     <td><?= escapar($cliente['Estado_Cliente']) ?></td>
                     <td><?= escapar($cliente['Estado_Cliente_Internet']) ?></td>
+                    <td><?= escapar(formatoMoneda(isset($cliente['Deuda']) ? $cliente['Deuda'] : 0)) ?></td>
                 </tr>
             <?php endforeach; ?>
 
             <?php if (count($clientes) === 0): ?>
                 <tr>
-                    <td colspan="6"><?= $error ? 'Sin resultados disponibles.' : 'No se encontraron clientes.' ?></td>
+                    <td colspan="7"><?= $error ? 'Sin resultados disponibles.' : 'No se encontraron clientes.' ?></td>
                 </tr>
             <?php endif; ?>
         </tbody>
