@@ -50,9 +50,10 @@ if (!isset($_SESSION['csrf'])) {
 
 $valorBusqueda = isset($_GET['q']) ? trim((string)$_GET['q']) : '';
 $estadoFiltro = isset($_GET['estado']) ? trim((string)$_GET['estado']) : '';
-
 $vista = isset($_GET['vista']) ? (string)$_GET['vista'] : 'clientes';
 $exportarContratosSinNombre = isset($_GET['exportar']) && $_GET['exportar'] === 'sin_nombre';
+$busquedaRealizada = isset($_GET['buscar']) || isset($_GET['exportar']);
+
 if ($exportarContratosSinNombre) {
     $vista = 'sin_nombre';
 }
@@ -117,98 +118,100 @@ if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
         sqlsrv_free_stmt($consultaSectores);
     }
 
-    $sql = "
-        SELECT
-            c.Num_Cliente,
-            LTRIM(RTRIM(c.razonsocial)) AS razonsocial,
-            LTRIM(RTRIM(c.txtsector)) AS txtsector,
-            LTRIM(RTRIM(c.txtciudad)) AS txtciudad,
-            c.Estado_Cliente,
-            c.Estado_Cliente_Internet,
-            ISNULL(d.Deuda, 0) AS Deuda,
-            ISNULL(m.MesesMorosos, 0) AS MesesMorosos
-        FROM dbo.clientes AS c
-        OUTER APPLY (
-            SELECT ROUND(SUM(n.notsaldo), 2) AS Deuda
-            FROM dbo.notasmensuales AS n
-            WHERE n.Num_Cliente = c.Num_Cliente
-              AND ISNULL(n.notsaldo, 0) > 0.01
-              AND (n.notanulada IS NULL OR n.notanulada = 0)
-        ) AS d
-        OUTER APPLY (
-            SELECT COUNT(*) AS MesesMorosos
-            FROM dbo.notasmensuales AS n
-            WHERE n.Num_Cliente = c.Num_Cliente
-              AND ISNULL(n.notsaldo, 0) > 0.01
-              AND (n.notanulada IS NULL OR n.notanulada = 0)
-        ) AS m
-        WHERE 1 = 1
-    ";
-
-    $parametros = array();
-
-    if ($vistaSinNombre) {
-        $sql .= " AND c.Estado_Cliente = 'Inactivo'
-                  AND (c.razonsocial IS NULL OR LTRIM(RTRIM(c.razonsocial)) = '')";
-    } else {
-        $sql .= " AND (c.Estado_Cliente <> 'Inactivo' OR c.Estado_Cliente IS NULL
-                  OR (c.razonsocial IS NOT NULL AND LTRIM(RTRIM(c.razonsocial)) <> ''))";
-    }
-
-    $operadoresSql = array('=' => '=', '<=' => '<=', '>=' => '>=', '<' => '<', '>' => '>');
-    $sql .= ' AND ISNULL(m.MesesMorosos, 0) ' . $operadoresSql[$operadorMorosidad] . ' ?';
-    $parametros[] = array($mesesMorosidad, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_INT, SQLSRV_SQLTYPE_INT);
-
-    if ($valorBusqueda !== '') {
-        $sql .= "
-            AND (
-                CAST(c.Num_Cliente AS NVARCHAR(100)) LIKE ?
-                OR c.razonsocial LIKE ?
-                OR c.txtsector LIKE ?
-                OR c.txtciudad LIKE ?
-            )
+    if ($busquedaRealizada) {
+        $sql = "
+            SELECT
+                c.Num_Cliente,
+                LTRIM(RTRIM(c.razonsocial)) AS razonsocial,
+                LTRIM(RTRIM(c.txtsector)) AS txtsector,
+                LTRIM(RTRIM(c.txtciudad)) AS txtciudad,
+                c.Estado_Cliente,
+                c.Estado_Cliente_Internet,
+                ISNULL(d.Deuda, 0) AS Deuda,
+                ISNULL(m.MesesMorosos, 0) AS MesesMorosos
+            FROM dbo.clientes AS c
+            OUTER APPLY (
+                SELECT ROUND(SUM(n.notsaldo), 2) AS Deuda
+                FROM dbo.notasmensuales AS n
+                WHERE n.Num_Cliente = c.Num_Cliente
+                  AND ISNULL(n.notsaldo, 0) > 0.01
+                  AND (n.notanulada IS NULL OR n.notanulada = 0)
+            ) AS d
+            OUTER APPLY (
+                SELECT COUNT(*) AS MesesMorosos
+                FROM dbo.notasmensuales AS n
+                WHERE n.Num_Cliente = c.Num_Cliente
+                  AND ISNULL(n.notsaldo, 0) > 0.01
+                  AND (n.notanulada IS NULL OR n.notanulada = 0)
+            ) AS m
+            WHERE 1 = 1
         ";
-        $termino = '%' . $valorBusqueda . '%';
-        $parametros[] = array($termino, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
-        $parametros[] = array($termino, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
-        $parametros[] = array($termino, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
-        $parametros[] = array($termino, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
-    }
 
-    if (!$vistaSinNombre && $estadoFiltro !== '') {
-        $sql .= ' AND c.Estado_Cliente = ?';
-        $parametros[] = array($estadoFiltro, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
-    }
+        $parametros = array();
 
-    if (count($sectoresSeleccionados) > 0) {
-        $marcadores = array();
-        foreach ($sectoresSeleccionados as $sectorSeleccionado) {
-            $marcadores[] = '?';
-            $parametros[] = array($sectorSeleccionado, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
+        if ($vistaSinNombre) {
+            $sql .= " AND c.Estado_Cliente = 'Inactivo'
+                      AND (c.razonsocial IS NULL OR LTRIM(RTRIM(c.razonsocial)) = '')";
+        } else {
+            $sql .= " AND (c.Estado_Cliente <> 'Inactivo' OR c.Estado_Cliente IS NULL
+                      OR (c.razonsocial IS NOT NULL AND LTRIM(RTRIM(c.razonsocial)) <> ''))";
         }
-        $sql .= ' AND LTRIM(RTRIM(c.txtsector)) IN (' . implode(', ', $marcadores) . ')';
-    }
 
-    $sql .= "
-        ORDER BY
-            CASE WHEN ISNUMERIC(LTRIM(RTRIM(CAST(c.Num_Cliente AS NVARCHAR(100))))) = 1 THEN 0 ELSE 1 END ASC,
-            CASE WHEN ISNUMERIC(LTRIM(RTRIM(CAST(c.Num_Cliente AS NVARCHAR(100))))) = 1
-                 THEN CONVERT(BIGINT, LTRIM(RTRIM(CAST(c.Num_Cliente AS NVARCHAR(100))))) ELSE 0 END ASC,
-            c.Num_Cliente ASC
-    ";
+        $operadoresSql = array('=' => '=', '<=' => '<=', '>=' => '>=', '<' => '<', '>' => '>');
+        $sql .= ' AND ISNULL(m.MesesMorosos, 0) ' . $operadoresSql[$operadorMorosidad] . ' ?';
+        $parametros[] = array($mesesMorosidad, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_INT, SQLSRV_SQLTYPE_INT);
 
-    $consulta = sqlsrv_query($conn, $sql, $parametros);
-    if ($consulta === false) {
-        $errores = sqlsrv_errors();
-        error_log('Error SQL al consultar clientes y deudas: ' . print_r($errores, true));
-        $error = 'Ocurrió un error al consultar los clientes.';
-    } else {
-        while ($fila = sqlsrv_fetch_array($consulta, SQLSRV_FETCH_ASSOC)) {
-            $clientes[] = $fila;
-            $totalDeuda += isset($fila['Deuda']) ? (float)$fila['Deuda'] : 0;
+        if ($valorBusqueda !== '') {
+            $sql .= "
+                AND (
+                    CAST(c.Num_Cliente AS NVARCHAR(100)) LIKE ?
+                    OR c.razonsocial LIKE ?
+                    OR c.txtsector LIKE ?
+                    OR c.txtciudad LIKE ?
+                )
+            ";
+            $termino = '%' . $valorBusqueda . '%';
+            $parametros[] = array($termino, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
+            $parametros[] = array($termino, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
+            $parametros[] = array($termino, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
+            $parametros[] = array($termino, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
         }
-        sqlsrv_free_stmt($consulta);
-        $totalDeuda = round($totalDeuda, 2);
+
+        if (!$vistaSinNombre && $estadoFiltro !== '') {
+            $sql .= ' AND c.Estado_Cliente = ?';
+            $parametros[] = array($estadoFiltro, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
+        }
+
+        if (count($sectoresSeleccionados) > 0) {
+            $marcadores = array();
+            foreach ($sectoresSeleccionados as $sectorSeleccionado) {
+                $marcadores[] = '?';
+                $parametros[] = array($sectorSeleccionado, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
+            }
+            $sql .= ' AND LTRIM(RTRIM(c.txtsector)) IN (' . implode(', ', $marcadores) . ')';
+        }
+
+        $sql .= "
+            ORDER BY
+                CASE WHEN ISNUMERIC(LTRIM(RTRIM(CAST(c.Num_Cliente AS NVARCHAR(100))))) = 1 THEN 0 ELSE 1 END ASC,
+                CASE WHEN ISNUMERIC(LTRIM(RTRIM(CAST(c.Num_Cliente AS NVARCHAR(100))))) = 1
+                     THEN CONVERT(BIGINT, LTRIM(RTRIM(CAST(c.Num_Cliente AS NVARCHAR(100))))) ELSE 0 END ASC,
+                c.Num_Cliente ASC
+        ";
+
+        $consulta = sqlsrv_query($conn, $sql, $parametros);
+        if ($consulta === false) {
+            $errores = sqlsrv_errors();
+            error_log('Error SQL al consultar clientes y deudas: ' . print_r($errores, true));
+            $error = 'Ocurrió un error al consultar los clientes.';
+        } else {
+            while ($fila = sqlsrv_fetch_array($consulta, SQLSRV_FETCH_ASSOC)) {
+                $clientes[] = $fila;
+                $totalDeuda += isset($fila['Deuda']) ? (float)$fila['Deuda'] : 0;
+            }
+            sqlsrv_free_stmt($consulta);
+            $totalDeuda = round($totalDeuda, 2);
+        }
     }
 }
 
@@ -300,13 +303,15 @@ if (isset($_GET['exportar']) && ($_GET['exportar'] === 'excel' || $_GET['exporta
                 <h2 class="h5 mb-0">Filtros</h2>
             </div>
             <div class="card-body">
-                <form method="get">
+                <form method="get" id="formulario-filtros">
+                    <input type="hidden" name="buscar" value="1">
                     <div class="row g-3 align-items-end mb-4">
                         <div class="col-12 col-lg-4">
                             <label for="q" class="form-label">Buscar</label>
                             <input id="q" name="q" type="search" class="form-control" maxlength="100"
                                    value="<?= escapar($valorBusqueda) ?>"
                                    placeholder="Número, razón social, sector o ciudad">
+                            <div class="form-text">Los resultados se actualizan al escribir.</div>
                         </div>
                         <div class="col-12 col-sm-6 col-lg-2">
                             <label for="estado" class="form-label">Estado</label>
@@ -372,93 +377,102 @@ if (isset($_GET['exportar']) && ($_GET['exportar'] === 'excel' || $_GET['exporta
             </div>
         </section>
 
-        <div class="row g-3 mb-3">
-            <div class="col-12 col-md-6">
-                <div class="card shadow-sm h-100">
-                    <div class="card-body">
-                        <div class="text-secondary small"><?= $vistaSinNombre ? 'Contratos inactivos sin nombre' : 'Clientes encontrados' ?></div>
-                        <div class="fs-3 fw-semibold"><?= count($clientes) ?></div>
+        <?php if (!$busquedaRealizada && !$error): ?>
+            <div class="alert alert-info">Configura los filtros y pulsa <strong>Filtrar</strong> para ver los resultados. Al escribir en Buscar, la consulta se actualizará automáticamente.</div>
+        <?php endif; ?>
+
+        <?php if ($busquedaRealizada || $error): ?>
+            <div class="row g-3 mb-3">
+                <div class="col-12 col-md-6">
+                    <div class="card shadow-sm h-100">
+                        <div class="card-body">
+                            <div class="text-secondary small"><?= $vistaSinNombre ? 'Contratos inactivos sin nombre' : 'Clientes encontrados' ?></div>
+                            <div class="fs-3 fw-semibold"><?= count($clientes) ?></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-12 col-md-6">
+                    <div class="card shadow-sm h-100 border-primary">
+                        <div class="card-body">
+                            <div class="text-secondary small">Total deuda según filtros</div>
+                            <div class="fs-3 fw-bold text-primary"><?= escapar(formatoMoneda($totalDeuda)) ?></div>
+                        </div>
                     </div>
                 </div>
             </div>
-            <div class="col-12 col-md-6">
-                <div class="card shadow-sm h-100 border-primary">
-                    <div class="card-body">
-                        <div class="text-secondary small">Total deuda según filtros</div>
-                        <div class="fs-3 fw-bold text-primary"><?= escapar(formatoMoneda($totalDeuda)) ?></div>
-                    </div>
+
+            <section class="card shadow-sm">
+                <div class="card-header bg-white py-3">
+                    <h2 class="h5 mb-0"><?= $vistaSinNombre ? 'Contratos para asignar' : 'Resultados' ?></h2>
+                    <?php if (!$vistaSinNombre): ?>
+                        <small class="text-secondary">Los contratos inactivos sin nombre se muestran aparte.</small>
+                    <?php endif; ?>
                 </div>
-            </div>
-        </div>
-
-        <section class="card shadow-sm">
-            <div class="card-header bg-white py-3">
-                <h2 class="h5 mb-0"><?= $vistaSinNombre ? 'Contratos para asignar' : 'Resultados' ?></h2>
-                <?php if (!$vistaSinNombre): ?>
-                    <small class="text-secondary">Los contratos inactivos sin nombre se muestran aparte.</small>
-                <?php endif; ?>
-            </div>
-            <div class="table-responsive">
-                <table class="table table-striped table-hover align-middle mb-0">
-                    <thead class="table-light">
-                        <tr>
-                            <th>Número de contrato</th>
-                            <th>Razón social</th>
-                            <th>Sector</th>
-                            <th>Ciudad</th>
-                            <th>Estado</th>
-                            <th>Estado Internet</th>
-                            <th>Meses morosos</th>
-                            <th class="text-end">Deuda</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php foreach ($clientes as $cliente): ?>
-                            <?php
-                            $meses = (int)(isset($cliente['MesesMorosos']) ? $cliente['MesesMorosos'] : 0);
-                            if ($meses === 0) {
-                                $claseMorosidad = 'text-bg-success';
-                            } elseif ($meses === 1) {
-                                $claseMorosidad = 'text-bg-warning';
-                            } elseif ($meses <= 3) {
-                                $claseMorosidad = 'text-bg-danger';
-                            } else {
-                                $claseMorosidad = 'text-bg-dark';
-                            }
-                            ?>
+                <div class="table-responsive">
+                    <table class="table table-striped table-hover align-middle mb-0">
+                        <thead class="table-light">
                             <tr>
-                                <td><?= escapar($cliente['Num_Cliente']) ?></td>
-                                <td><?= escapar($cliente['razonsocial']) ?></td>
-                                <td><?= escapar($cliente['txtsector']) ?></td>
-                                <td><?= escapar($cliente['txtciudad']) ?></td>
-                                <td>
-                                    <span class="badge <?= $cliente['Estado_Cliente'] === 'Activo' ? 'text-bg-success' : 'text-bg-secondary' ?>">
-                                        <?= escapar($cliente['Estado_Cliente']) ?>
-                                    </span>
-                                </td>
-                                <td><?= escapar($cliente['Estado_Cliente_Internet']) ?></td>
-                                <td><span class="badge <?= $claseMorosidad ?>"><?= $meses ?> <?= $meses === 1 ? 'mes' : 'meses' ?></span></td>
-                                <td class="text-end text-nowrap"><?= escapar(formatoMoneda(isset($cliente['Deuda']) ? $cliente['Deuda'] : 0)) ?></td>
+                                <th>Número de contrato</th>
+                                <th>Razón social</th>
+                                <th>Sector</th>
+                                <th>Ciudad</th>
+                                <th>Estado</th>
+                                <th>Estado Internet</th>
+                                <th>Meses morosos</th>
+                                <th class="text-end">Deuda</th>
                             </tr>
-                        <?php endforeach; ?>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($clientes as $cliente): ?>
+                                <?php
+                                $meses = (int)(isset($cliente['MesesMorosos']) ? $cliente['MesesMorosos'] : 0);
+                                if ($meses === 0) {
+                                    $claseMorosidad = 'text-bg-success';
+                                } elseif ($meses === 1) {
+                                    $claseMorosidad = 'text-bg-warning';
+                                } elseif ($meses <= 3) {
+                                    $claseMorosidad = 'text-bg-danger';
+                                } else {
+                                    $claseMorosidad = 'text-bg-dark';
+                                }
+                                ?>
+                                <tr>
+                                    <td><?= escapar($cliente['Num_Cliente']) ?></td>
+                                    <td><?= escapar($cliente['razonsocial']) ?></td>
+                                    <td><?= escapar($cliente['txtsector']) ?></td>
+                                    <td><?= escapar($cliente['txtciudad']) ?></td>
+                                    <td>
+                                        <span class="badge <?= $cliente['Estado_Cliente'] === 'Activo' ? 'text-bg-success' : 'text-bg-secondary' ?>">
+                                            <?= escapar($cliente['Estado_Cliente']) ?>
+                                        </span>
+                                    </td>
+                                    <td><?= escapar($cliente['Estado_Cliente_Internet']) ?></td>
+                                    <td><span class="badge <?= $claseMorosidad ?>"><?= $meses ?> <?= $meses === 1 ? 'mes' : 'meses' ?></span></td>
+                                    <td class="text-end text-nowrap"><?= escapar(formatoMoneda(isset($cliente['Deuda']) ? $cliente['Deuda'] : 0)) ?></td>
+                                </tr>
+                            <?php endforeach; ?>
 
-                        <?php if (count($clientes) === 0): ?>
-                            <tr>
-                                <td colspan="8" class="text-center text-secondary py-4">
-                                    <?= $error ? 'Sin resultados disponibles.' : 'No se encontraron contratos para estos filtros.' ?>
-                                </td>
-                            </tr>
-                        <?php endif; ?>
-                    </tbody>
-                </table>
-            </div>
-        </section>
+                            <?php if (count($clientes) === 0): ?>
+                                <tr>
+                                    <td colspan="8" class="text-center text-secondary py-4">
+                                        <?= $error ? 'Sin resultados disponibles.' : 'No se encontraron contratos para estos filtros.' ?>
+                                    </td>
+                                </tr>
+                            <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        <?php endif; ?>
     </main>
 
     <script>
         (function () {
             var seleccionarTodos = document.getElementById('seleccionar-todos');
             var sectores = document.querySelectorAll('.sector-checkbox');
+            var formulario = document.getElementById('formulario-filtros');
+            var campoBusqueda = document.getElementById('q');
+            var temporizadorBusqueda = null;
 
             function actualizarSeleccionTodos() {
                 var marcados = 0;
@@ -481,6 +495,13 @@ if (isset($_GET['exportar']) && ($_GET['exportar'] === 'excel' || $_GET['exporta
             for (var i = 0; i < sectores.length; i++) {
                 sectores[i].addEventListener('change', actualizarSeleccionTodos);
             }
+
+            campoBusqueda.addEventListener('input', function () {
+                window.clearTimeout(temporizadorBusqueda);
+                temporizadorBusqueda = window.setTimeout(function () {
+                    formulario.submit();
+                }, 500);
+            });
 
             actualizarSeleccionTodos();
         }());
