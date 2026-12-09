@@ -223,11 +223,47 @@ if (isset($_GET['exportar']) && ($_GET['exportar'] === 'excel' || $_GET['exporta
     header('Pragma: no-cache');
 
     echo "\xEF\xBB\xBF";
-    echo '<!doctype html><html><head><meta charset="UTF-8"></head><body>';
+    echo '<!doctype html><html><head><meta charset="UTF-8">';
+    echo '<style>
+        @page { size: 8.5in 11in; margin: 0.25in; }
+        body { font-family: Arial, sans-serif; }
+        table { width: 100%; border-collapse: collapse; font-size: 9pt; }
+        th, td { border: 1px solid #666; padding: 3px; }
+        thead { display: table-header-group; }
+        tr { page-break-inside: avoid; }
+        h2, h3, p { margin: 4px 0; }
+    </style>';
+    echo '<!--[if gte mso 9]>
+        <xml>
+            <x:ExcelWorkbook>
+                <x:ExcelWorksheets>
+                    <x:ExcelWorksheet>
+                        <x:Name>Reporte</x:Name>
+                        <x:WorksheetOptions>
+                            <x:Print>
+                                <x:ValidPrinterInfo/>
+                                <x:PaperSize>1</x:PaperSize>
+                                <x:HorizontalResolution>600</x:HorizontalResolution>
+                                <x:VerticalResolution>600</x:VerticalResolution>
+                            </x:Print>
+                            <x:FitToPage/>
+                            <x:PageSetup>
+                                <x:Layout x:Orientation="Landscape"/>
+                                <x:PageSize x:PaperSize="1"/>
+                                <x:FitWidth>1</x:FitWidth>
+                                <x:FitHeight>0</x:FitHeight>
+                            </x:PageSetup>
+                        </x:WorksheetOptions>
+                    </x:ExcelWorksheet>
+                </x:ExcelWorksheets>
+            </x:ExcelWorkbook>
+        </xml>
+    <![endif]-->';
+    echo '</head><body>';
     echo '<h2>' . escapar($nombreEmpresa) . '</h2>';
     echo '<p>Fecha de generación del reporte: ' . escapar($fechaGeneracion) . '</p>';
     echo '<h3>' . ($vistaSinNombre ? 'Contratos inactivos sin nombre' : 'Reporte de clientes') . '</h3>';
-    echo '<table border="1"><thead><tr>';
+    echo '<table><thead><tr>';
     echo '<th>Número de contrato</th><th>Razón social</th><th>Sector</th><th>Ciudad</th><th>Estado</th><th>Estado Internet</th><th>Meses morosos</th><th>Deuda</th>';
     echo '</tr></thead><tbody>';
 
