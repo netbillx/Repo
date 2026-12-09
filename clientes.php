@@ -47,7 +47,16 @@ if (!isset($_SESSION['csrf'])) {
 
 $valorBusqueda = isset($_GET['q']) ? trim((string)$_GET['q']) : '';
 $estadoFiltro = isset($_GET['estado']) ? trim((string)$_GET['estado']) : '';
-$sectorFiltro = isset($_GET['sector']) ? trim((string)$_GET['sector']) : '';
+
+$sectoresSeleccionados = array();
+if (isset($_GET['sector']) && is_array($_GET['sector'])) {
+    foreach ($_GET['sector'] as $sectorSeleccionado) {
+        $sectorSeleccionado = trim((string)$sectorSeleccionado);
+        if ($sectorSeleccionado !== '' && mb_strlen($sectorSeleccionado, 'UTF-8') <= 100) {
+            $sectoresSeleccionados[$sectorSeleccionado] = $sectorSeleccionado;
+        }
+    }
+}
 
 if ($estadoFiltro !== '' && $estadoFiltro !== 'Activo' && $estadoFiltro !== 'Inactivo') {
     $estadoFiltro = '';
@@ -59,8 +68,6 @@ $sectores = array();
 
 if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
     $error = 'La búsqueda no puede superar 100 caracteres.';
-} elseif ($sectorFiltro !== '' && mb_strlen($sectorFiltro, 'UTF-8') > 100) {
-    $error = 'El sector no puede superar 100 caracteres.';
 } elseif (!function_exists('sqlsrv_query')) {
     error_log('La extensión SQLSRV no está disponible.');
     $error = 'La extensión SQLSRV no está disponible en el servidor.';
@@ -125,9 +132,13 @@ if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
         $parametros[] = array($estadoFiltro, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
     }
 
-    if ($sectorFiltro !== '') {
-        $sql .= ' AND LTRIM(RTRIM(c.txtsector)) = ?';
-        $parametros[] = array($sectorFiltro, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
+    if (count($sectoresSeleccionados) > 0) {
+        $marcadores = array();
+        foreach ($sectoresSeleccionados as $sectorSeleccionado) {
+            $marcadores[] = '?';
+            $parametros[] = array($sectorSeleccionado, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
+        }
+        $sql .= ' AND LTRIM(RTRIM(c.txtsector)) IN (' . implode(', ', $marcadores) . ')';
     }
 
     $sql .= "
@@ -206,13 +217,16 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
             <option value="Inactivo"<?= $estadoFiltro === 'Inactivo' ? ' selected' : '' ?>>Inactivos</option>
         </select>
 
-        <label for="sector">Sector:</label>
-        <select id="sector" name="sector">
-            <option value=""<?= $sectorFiltro === '' ? ' selected' : '' ?>>Todos</option>
+        <fieldset>
+            <legend>Sector:</legend>
             <?php foreach ($sectores as $sector): ?>
-                <option value="<?= escapar($sector) ?>"<?= $sectorFiltro === $sector ? ' selected' : '' ?>><?= escapar($sector) ?></option>
+                <label>
+                    <input type="checkbox" name="sector[]" value="<?= escapar($sector) ?>"
+                           <?= isset($sectoresSeleccionados[$sector]) ? ' checked' : '' ?>>
+                    <?= escapar($sector) ?>
+                </label>
             <?php endforeach; ?>
-        </select>
+        </fieldset>
 
         <button type="submit">Filtrar</button>
         <button type="submit" name="exportar" value="excel">Exportar a Excel (.xls)</button>
