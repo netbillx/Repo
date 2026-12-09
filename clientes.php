@@ -47,6 +47,15 @@ if (!isset($_SESSION['csrf'])) {
 
 $valorBusqueda = isset($_GET['q']) ? trim((string)$_GET['q']) : '';
 $estadoFiltro = isset($_GET['estado']) ? trim((string)$_GET['estado']) : '';
+$vista = isset($_GET['vista']) ? (string)$_GET['vista'] : 'clientes';
+$exportarContratosSinNombre = isset($_GET['exportar']) && $_GET['exportar'] === 'sin_nombre';
+if ($exportarContratosSinNombre) {
+    $vista = 'sin_nombre';
+}
+if ($vista !== 'sin_nombre') {
+    $vista = 'clientes';
+}
+$vistaSinNombre = ($vista === 'sin_nombre');
 
 $sectoresSeleccionados = array();
 if (isset($_GET['sector']) && is_array($_GET['sector'])) {
@@ -58,7 +67,9 @@ if (isset($_GET['sector']) && is_array($_GET['sector'])) {
     }
 }
 
-if ($estadoFiltro !== '' && $estadoFiltro !== 'Activo' && $estadoFiltro !== 'Inactivo') {
+if ($vistaSinNombre) {
+    $estadoFiltro = 'Inactivo';
+} elseif ($estadoFiltro !== '' && $estadoFiltro !== 'Activo' && $estadoFiltro !== 'Inactivo') {
     $estadoFiltro = '';
 }
 
@@ -112,6 +123,15 @@ if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
 
     $parametros = array();
 
+    if ($vistaSinNombre) {
+        $sql .= " AND c.Estado_Cliente = 'Inactivo'
+                  AND (c.razonsocial IS NULL OR LTRIM(RTRIM(c.razonsocial)) = '')";
+    } else {
+        // Los contratos inactivos sin nombre se consultan en su vista y Excel aparte.
+        $sql .= " AND (c.Estado_Cliente <> 'Inactivo' OR c.Estado_Cliente IS NULL
+                  OR (c.razonsocial IS NOT NULL AND LTRIM(RTRIM(c.razonsocial)) <> ''))";
+    }
+
     if ($valorBusqueda !== '') {
         $sql .= "
             AND (
@@ -128,7 +148,7 @@ if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
         $parametros[] = array($termino, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
     }
 
-    if ($estadoFiltro !== '') {
+    if (!$vistaSinNombre && $estadoFiltro !== '') {
         $sql .= ' AND c.Estado_Cliente = ?';
         $parametros[] = array($estadoFiltro, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
     }
@@ -165,16 +185,17 @@ if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
     }
 }
 
-if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
+if (isset($_GET['exportar']) && ($_GET['exportar'] === 'excel' || $_GET['exportar'] === 'sin_nombre') && !$error) {
     header('Content-Type: application/vnd.ms-excel; charset=UTF-8');
-    header('Content-Disposition: attachment; filename="clientes.xls"');
+    $nombreArchivo = $vistaSinNombre ? 'contratos_inactivos_sin_nombre.xls' : 'clientes.xls';
+    header('Content-Disposition: attachment; filename="' . $nombreArchivo . '"');
     header('Cache-Control: no-store, no-cache, must-revalidate');
     header('Pragma: no-cache');
 
     echo "\xEF\xBB\xBF";
     echo '<!doctype html><html><head><meta charset="UTF-8"></head><body>';
     echo '<table border="1"><thead><tr>';
-    echo '<th>Número</th><th>Razón social</th><th>Sector</th><th>Ciudad</th><th>Estado</th><th>Estado Internet</th><th>Deuda</th>';
+    echo '<th>Número de contrato</th><th>Razón social</th><th>Sector</th><th>Ciudad</th><th>Estado</th><th>Estado Internet</th><th>Deuda</th>';
     echo '</tr></thead><tbody>';
 
     foreach ($clientes as $cliente) {
@@ -233,7 +254,7 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
     <header class="page-header text-white py-4 mb-4 shadow-sm">
         <div class="container">
             <h1 class="h2 mb-1">Listado de clientes</h1>
-            <p class="mb-0 opacity-75">Consulta clientes, sectores y deuda pendiente</p>
+            <p class="mb-0 opacity-75">Consulta de clientes, sectores y contratos pendientes de asignación</p>
         </div>
     </header>
 
@@ -249,7 +270,7 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
             <div class="card-body">
                 <form method="get">
                     <div class="row g-3 align-items-end mb-4">
-                        <div class="col-12 col-lg-6">
+                        <div class="col-12 col-lg-5">
                             <label for="q" class="form-label">Buscar</label>
                             <input id="q" name="q" type="search" class="form-control" maxlength="100"
                                    value="<?= escapar($valorBusqueda) ?>"
@@ -257,10 +278,20 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
                         </div>
                         <div class="col-12 col-sm-6 col-lg-3">
                             <label for="estado" class="form-label">Estado</label>
-                            <select id="estado" name="estado" class="form-select">
+                            <select id="estado" name="estado" class="form-select" <?= $vistaSinNombre ? 'disabled' : '' ?>>
                                 <option value=""<?= $estadoFiltro === '' ? ' selected' : '' ?>>Todos</option>
                                 <option value="Activo"<?= $estadoFiltro === 'Activo' ? ' selected' : '' ?>>Activos</option>
                                 <option value="Inactivo"<?= $estadoFiltro === 'Inactivo' ? ' selected' : '' ?>>Inactivos</option>
+                            </select>
+                            <?php if ($vistaSinNombre): ?>
+                                <input type="hidden" name="estado" value="Inactivo">
+                            <?php endif; ?>
+                        </div>
+                        <div class="col-12 col-sm-6 col-lg-4">
+                            <label for="vista" class="form-label">Tipo de listado</label>
+                            <select id="vista" name="vista" class="form-select">
+                                <option value="clientes"<?= !$vistaSinNombre ? ' selected' : '' ?>>Clientes (sin contratos inactivos sin nombre)</option>
+                                <option value="sin_nombre"<?= $vistaSinNombre ? ' selected' : '' ?>>Contratos inactivos sin nombre</option>
                             </select>
                         </div>
                     </div>
@@ -286,7 +317,8 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
 
                     <div class="d-flex flex-wrap gap-2">
                         <button type="submit" class="btn btn-primary">Filtrar</button>
-                        <button type="submit" name="exportar" value="excel" class="btn btn-success">Exportar a Excel</button>
+                        <button type="submit" name="exportar" value="excel" class="btn btn-success">Exportar vista a Excel</button>
+                        <button type="submit" name="exportar" value="sin_nombre" class="btn btn-warning">Excel de contratos sin nombre</button>
                         <a href="index.php" class="btn btn-outline-secondary">Limpiar filtros</a>
                     </div>
                 </form>
@@ -297,7 +329,7 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
             <div class="col-12 col-md-6">
                 <div class="card shadow-sm h-100">
                     <div class="card-body">
-                        <div class="text-secondary small">Clientes encontrados</div>
+                        <div class="text-secondary small"><?= $vistaSinNombre ? 'Contratos inactivos sin nombre' : 'Clientes encontrados' ?></div>
                         <div class="fs-3 fw-semibold"><?= count($clientes) ?></div>
                     </div>
                 </div>
@@ -314,13 +346,16 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
 
         <section class="card shadow-sm">
             <div class="card-header bg-white py-3">
-                <h2 class="h5 mb-0">Resultados</h2>
+                <h2 class="h5 mb-0"><?= $vistaSinNombre ? 'Contratos para asignar' : 'Resultados' ?></h2>
+                <?php if (!$vistaSinNombre): ?>
+                    <small class="text-secondary">Los contratos inactivos sin nombre se muestran aparte.</small>
+                <?php endif; ?>
             </div>
             <div class="table-responsive">
                 <table class="table table-striped table-hover align-middle mb-0">
                     <thead class="table-light">
                         <tr>
-                            <th>Número</th>
+                            <th>Número de contrato</th>
                             <th>Razón social</th>
                             <th>Sector</th>
                             <th>Ciudad</th>
@@ -349,7 +384,7 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
                         <?php if (count($clientes) === 0): ?>
                             <tr>
                                 <td colspan="7" class="text-center text-secondary py-4">
-                                    <?= $error ? 'Sin resultados disponibles.' : 'No se encontraron clientes.' ?>
+                                    <?= $error ? 'Sin resultados disponibles.' : 'No se encontraron contratos para estos filtros.' ?>
                                 </td>
                             </tr>
                         <?php endif; ?>
