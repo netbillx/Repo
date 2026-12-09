@@ -89,7 +89,7 @@ if ($valorBusqueda !== '' && function_exists('mb_strlen') && mb_strlen($valorBus
         $parametros[] = $estadoFiltro;
     }
 
-    $sql .= ' ORDER BY razonsocial ASC';
+    $sql .= ' ORDER BY TRY_CONVERT(BIGINT, LTRIM(RTRIM(CAST(Num_Cliente AS NVARCHAR(100))))) ASC, Num_Cliente ASC';
 
     $consulta = sqlsrv_query($conn, $sql, $parametros);
     if ($consulta === false) {
