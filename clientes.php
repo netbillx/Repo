@@ -134,6 +134,32 @@ if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
         sqlsrv_free_stmt($consulta);
     }
 }
+
+if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
+    header('Content-Type: text/csv; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="clientes.csv"');
+    header('Cache-Control: no-store, no-cache, must-revalidate');
+    header('Pragma: no-cache');
+
+    echo "\xEF\xBB\xBF";
+
+    $archivo = fopen('php://output', 'w');
+    fputcsv($archivo, array('Número', 'Razón social', 'Sector', 'Ciudad', 'Estado', 'Estado Internet'), ';');
+
+    foreach ($clientes as $cliente) {
+        fputcsv($archivo, array(
+            $cliente['Num_Cliente'],
+            $cliente['razonsocial'],
+            $cliente['txtsector'],
+            $cliente['txtciudad'],
+            $cliente['Estado_Cliente'],
+            $cliente['Estado_Cliente_Internet']
+        ), ';');
+    }
+
+    fclose($archivo);
+    exit;
+}
 ?>
 <!doctype html>
 <html lang="es">
@@ -171,6 +197,7 @@ if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
         </select>
 
         <button type="submit">Filtrar</button>
+        <button type="submit" name="exportar" value="excel">Exportar a Excel</button>
         <a href="clientes.php">Limpiar</a>
     </form>
 
