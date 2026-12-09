@@ -199,6 +199,26 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Listado de clientes</title>
+    <style>
+        .filtros-sectores {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(180px, 1fr));
+            gap: 6px 12px;
+            max-height: 220px;
+            overflow-y: auto;
+            border: 1px solid #ccc;
+            padding: 10px;
+        }
+        .filtros-sectores label {
+            white-space: normal;
+        }
+        @media (max-width: 900px) {
+            .filtros-sectores { grid-template-columns: repeat(2, minmax(160px, 1fr)); }
+        }
+        @media (max-width: 500px) {
+            .filtros-sectores { grid-template-columns: 1fr; }
+        }
+    </style>
 </head>
 <body>
     <h1>Listado de clientes</h1>
@@ -222,13 +242,15 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
 
         <fieldset>
             <legend>Sector:</legend>
-            <?php foreach ($sectores as $sector): ?>
-                <label>
-                    <input type="checkbox" name="sector[]" value="<?= escapar($sector) ?>"
-                           <?= isset($sectoresSeleccionados[$sector]) ? ' checked' : '' ?>>
-                    <?= escapar($sector) ?>
-                </label>
-            <?php endforeach; ?>
+            <div class="filtros-sectores">
+                <?php foreach ($sectores as $sector): ?>
+                    <label>
+                        <input type="checkbox" name="sector[]" value="<?= escapar($sector) ?>"
+                               <?= isset($sectoresSeleccionados[$sector]) ? ' checked' : '' ?>>
+                        <?= escapar($sector) ?>
+                    </label>
+                <?php endforeach; ?>
+            </div>
         </fieldset>
 
         <button type="submit">Filtrar</button>
