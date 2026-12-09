@@ -36,6 +36,9 @@ function formatoMoneda($valor)
     return number_format((float)$valor, 2, '.', ',');
 }
 
+$nombreEmpresa = 'Cable Tuy C.A';
+$fechaGeneracion = date('d/m/Y H:i:s');
+
 if (!isset($_SESSION['csrf'])) {
     try {
         $_SESSION['csrf'] = crearTokenCsrf();
@@ -218,6 +221,9 @@ if (isset($_GET['exportar']) && ($_GET['exportar'] === 'excel' || $_GET['exporta
 
     echo "\xEF\xBB\xBF";
     echo '<!doctype html><html><head><meta charset="UTF-8"></head><body>';
+    echo '<h2>' . escapar($nombreEmpresa) . '</h2>';
+    echo '<p>Fecha de generación del reporte: ' . escapar($fechaGeneracion) . '</p>';
+    echo '<h3>' . ($vistaSinNombre ? 'Contratos inactivos sin nombre' : 'Reporte de clientes') . '</h3>';
     echo '<table border="1"><thead><tr>';
     echo '<th>Número de contrato</th><th>Razón social</th><th>Sector</th><th>Ciudad</th><th>Estado</th><th>Estado Internet</th><th>Meses morosos</th><th>Deuda</th>';
     echo '</tr></thead><tbody>';
@@ -244,7 +250,7 @@ if (isset($_GET['exportar']) && ($_GET['exportar'] === 'excel' || $_GET['exporta
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Listado de clientes</title>
+    <title>Listado de clientes - <?= escapar($nombreEmpresa) ?></title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <style>
         body { background-color: #f5f7fb; }
@@ -278,8 +284,9 @@ if (isset($_GET['exportar']) && ($_GET['exportar'] === 'excel' || $_GET['exporta
 <body>
     <header class="page-header text-white py-4 mb-4 shadow-sm">
         <div class="container">
-            <h1 class="h2 mb-1">Listado de clientes</h1>
-            <p class="mb-0 opacity-75">Consulta de clientes, sectores y contratos pendientes de asignación</p>
+            <h1 class="h2 mb-1"><?= escapar($nombreEmpresa) ?></h1>
+            <p class="mb-1 opacity-75">Listado de clientes y contratos pendientes de asignación</p>
+            <small class="opacity-75">Reporte generado: <?= escapar($fechaGeneracion) ?></small>
         </div>
     </header>
 
