@@ -136,28 +136,24 @@ if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
 }
 
 if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
-    header('Content-Type: text/csv; charset=UTF-8');
-    header('Content-Disposition: attachment; filename="clientes.csv"');
+    header('Content-Type: application/vnd.ms-excel; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="clientes.xls"');
     header('Cache-Control: no-store, no-cache, must-revalidate');
     header('Pragma: no-cache');
 
     echo "\xEF\xBB\xBF";
-
-    $archivo = fopen('php://output', 'w');
-    fputcsv($archivo, array('Número', 'Razón social', 'Sector', 'Ciudad', 'Estado', 'Estado Internet'), ';');
+    echo "Número\tRazón social\tSector\tCiudad\tEstado\tEstado Internet\r\n";
 
     foreach ($clientes as $cliente) {
-        fputcsv($archivo, array(
-            $cliente['Num_Cliente'],
-            $cliente['razonsocial'],
-            $cliente['txtsector'],
-            $cliente['txtciudad'],
-            $cliente['Estado_Cliente'],
-            $cliente['Estado_Cliente_Internet']
-        ), ';');
+        echo implode("\t", array(
+            str_replace(array("\t", "\r", "\n"), ' ', (string)$cliente['Num_Cliente']),
+            str_replace(array("\t", "\r", "\n"), ' ', (string)$cliente['razonsocial']),
+            str_replace(array("\t", "\r", "\n"), ' ', (string)$cliente['txtsector']),
+            str_replace(array("\t", "\r", "\n"), ' ', (string)$cliente['txtciudad']),
+            str_replace(array("\t", "\r", "\n"), ' ', (string)$cliente['Estado_Cliente']),
+            str_replace(array("\t", "\r", "\n"), ' ', (string)$cliente['Estado_Cliente_Internet'])
+        )) . "\r\n";
     }
-
-    fclose($archivo);
     exit;
 }
 ?>
@@ -197,7 +193,7 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
         </select>
 
         <button type="submit">Filtrar</button>
-        <button type="submit" name="exportar" value="excel">Exportar a Excel</button>
+        <button type="submit" name="exportar" value="excel">Exportar a Excel (.xls)</button>
         <a href="clientes.php">Limpiar</a>
     </form>
 
