@@ -57,6 +57,18 @@ if ($vista !== 'sin_nombre') {
 }
 $vistaSinNombre = ($vista === 'sin_nombre');
 
+$operadorMorosidad = isset($_GET['morosidad_operador']) ? (string)$_GET['morosidad_operador'] : '>=';
+if (!in_array($operadorMorosidad, array('=', '<=', '>=', '<', '>'), true)) {
+    $operadorMorosidad = '>=';
+}
+
+$mesesMorosidad = isset($_GET['morosidad_meses']) ? (int)$_GET['morosidad_meses'] : 2;
+if ($mesesMorosidad < 0) {
+    $mesesMorosidad = 0;
+} elseif ($mesesMorosidad > 12) {
+    $mesesMorosidad = 12;
+}
+
 $sectoresSeleccionados = array();
 if (isset($_GET['sector']) && is_array($_GET['sector'])) {
     foreach ($_GET['sector'] as $sectorSeleccionado) {
@@ -109,7 +121,8 @@ if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
             LTRIM(RTRIM(c.txtciudad)) AS txtciudad,
             c.Estado_Cliente,
             c.Estado_Cliente_Internet,
-            ISNULL(d.Deuda, 0) AS Deuda
+            ISNULL(d.Deuda, 0) AS Deuda,
+            ISNULL(m.MesesMorosos, 0) AS MesesMorosos
         FROM dbo.clientes AS c
         OUTER APPLY (
             SELECT ROUND(SUM(n.notsaldo), 2) AS Deuda
@@ -118,6 +131,13 @@ if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
               AND ISNULL(n.notsaldo, 0) > 0.01
               AND (n.notanulada IS NULL OR n.notanulada = 0)
         ) AS d
+        OUTER APPLY (
+            SELECT COUNT(*) AS MesesMorosos
+            FROM dbo.notasmensuales AS n
+            WHERE n.Num_Cliente = c.Num_Cliente
+              AND ISNULL(n.notsaldo, 0) > 0.01
+              AND (n.notanulada IS NULL OR n.notanulada = 0)
+        ) AS m
         WHERE 1 = 1
     ";
 
@@ -127,10 +147,13 @@ if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
         $sql .= " AND c.Estado_Cliente = 'Inactivo'
                   AND (c.razonsocial IS NULL OR LTRIM(RTRIM(c.razonsocial)) = '')";
     } else {
-        // Los contratos inactivos sin nombre se consultan en su vista y Excel aparte.
         $sql .= " AND (c.Estado_Cliente <> 'Inactivo' OR c.Estado_Cliente IS NULL
                   OR (c.razonsocial IS NOT NULL AND LTRIM(RTRIM(c.razonsocial)) <> ''))";
     }
+
+    $operadoresSql = array('=' => '=', '<=' => '<=', '>=' => '>=', '<' => '<', '>' => '>');
+    $sql .= ' AND ISNULL(m.MesesMorosos, 0) ' . $operadoresSql[$operadorMorosidad] . ' ?';
+    $parametros[] = array($mesesMorosidad, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_INT, SQLSRV_SQLTYPE_INT);
 
     if ($valorBusqueda !== '') {
         $sql .= "
@@ -164,6 +187,7 @@ if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
 
     $sql .= "
         ORDER BY
+            MesesMorosos DESC,
             CASE WHEN ISNUMERIC(LTRIM(RTRIM(CAST(c.Num_Cliente AS NVARCHAR(100))))) = 1 THEN 0 ELSE 1 END ASC,
             CASE WHEN ISNUMERIC(LTRIM(RTRIM(CAST(c.Num_Cliente AS NVARCHAR(100))))) = 1
                  THEN CONVERT(BIGINT, LTRIM(RTRIM(CAST(c.Num_Cliente AS NVARCHAR(100))))) ELSE 0 END ASC,
@@ -195,7 +219,7 @@ if (isset($_GET['exportar']) && ($_GET['exportar'] === 'excel' || $_GET['exporta
     echo "\xEF\xBB\xBF";
     echo '<!doctype html><html><head><meta charset="UTF-8"></head><body>';
     echo '<table border="1"><thead><tr>';
-    echo '<th>Número de contrato</th><th>Razón social</th><th>Sector</th><th>Ciudad</th><th>Estado</th><th>Estado Internet</th><th>Deuda</th>';
+    echo '<th>Número de contrato</th><th>Razón social</th><th>Sector</th><th>Ciudad</th><th>Estado</th><th>Estado Internet</th><th>Meses morosos</th><th>Deuda</th>';
     echo '</tr></thead><tbody>';
 
     foreach ($clientes as $cliente) {
@@ -206,11 +230,12 @@ if (isset($_GET['exportar']) && ($_GET['exportar'] === 'excel' || $_GET['exporta
         echo '<td>' . escapar($cliente['txtciudad']) . '</td>';
         echo '<td>' . escapar($cliente['Estado_Cliente']) . '</td>';
         echo '<td>' . escapar($cliente['Estado_Cliente_Internet']) . '</td>';
+        echo '<td>' . escapar(isset($cliente['MesesMorosos']) ? (int)$cliente['MesesMorosos'] : 0) . '</td>';
         echo '<td>' . escapar(formatoMoneda(isset($cliente['Deuda']) ? $cliente['Deuda'] : 0)) . '</td>';
         echo '</tr>';
     }
 
-    echo '</tbody><tfoot><tr><th colspan="6">Total deuda según filtros</th><th>' . escapar(formatoMoneda($totalDeuda)) . '</th></tr></tfoot></table></body></html>';
+    echo '</tbody><tfoot><tr><th colspan="7">Total deuda según filtros</th><th>' . escapar(formatoMoneda($totalDeuda)) . '</th></tr></tfoot></table></body></html>';
     exit;
 }
 ?>
@@ -270,13 +295,13 @@ if (isset($_GET['exportar']) && ($_GET['exportar'] === 'excel' || $_GET['exporta
             <div class="card-body">
                 <form method="get">
                     <div class="row g-3 align-items-end mb-4">
-                        <div class="col-12 col-lg-5">
+                        <div class="col-12 col-lg-4">
                             <label for="q" class="form-label">Buscar</label>
                             <input id="q" name="q" type="search" class="form-control" maxlength="100"
                                    value="<?= escapar($valorBusqueda) ?>"
                                    placeholder="Número, razón social, sector o ciudad">
                         </div>
-                        <div class="col-12 col-sm-6 col-lg-3">
+                        <div class="col-12 col-sm-6 col-lg-2">
                             <label for="estado" class="form-label">Estado</label>
                             <select id="estado" name="estado" class="form-select" <?= $vistaSinNombre ? 'disabled' : '' ?>>
                                 <option value=""<?= $estadoFiltro === '' ? ' selected' : '' ?>>Todos</option>
@@ -287,12 +312,27 @@ if (isset($_GET['exportar']) && ($_GET['exportar'] === 'excel' || $_GET['exporta
                                 <input type="hidden" name="estado" value="Inactivo">
                             <?php endif; ?>
                         </div>
-                        <div class="col-12 col-sm-6 col-lg-4">
+                        <div class="col-12 col-sm-6 col-lg-3">
                             <label for="vista" class="form-label">Tipo de listado</label>
                             <select id="vista" name="vista" class="form-select">
                                 <option value="clientes"<?= !$vistaSinNombre ? ' selected' : '' ?>>Clientes (sin contratos inactivos sin nombre)</option>
                                 <option value="sin_nombre"<?= $vistaSinNombre ? ' selected' : '' ?>>Contratos inactivos sin nombre</option>
                             </select>
+                        </div>
+                        <div class="col-12 col-lg-3">
+                            <label class="form-label">Meses de morosidad</label>
+                            <div class="input-group">
+                                <select id="morosidad_operador" name="morosidad_operador" class="form-select" style="max-width: 90px" aria-label="Operador de morosidad">
+                                    <?php foreach (array('=', '<=', '>=', '<', '>') as $operador): ?>
+                                        <option value="<?= $operador ?>"<?= $operadorMorosidad === $operador ? ' selected' : '' ?>><?= $operador ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                                <select id="morosidad_meses" name="morosidad_meses" class="form-select" aria-label="Cantidad de meses morosos">
+                                    <?php for ($mes = 0; $mes <= 12; $mes++): ?>
+                                        <option value="<?= $mes ?>"<?= $mesesMorosidad === $mes ? ' selected' : '' ?>><?= $mes ?> <?= $mes === 1 ? 'mes' : 'meses' ?></option>
+                                    <?php endfor; ?>
+                                </select>
+                            </div>
                         </div>
                     </div>
 
@@ -319,7 +359,7 @@ if (isset($_GET['exportar']) && ($_GET['exportar'] === 'excel' || $_GET['exporta
                         <button type="submit" class="btn btn-primary">Filtrar</button>
                         <button type="submit" name="exportar" value="excel" class="btn btn-success">Exportar vista a Excel</button>
                         <button type="submit" name="exportar" value="sin_nombre" class="btn btn-warning">Excel de contratos sin nombre</button>
-                        <a href="index.php" class="btn btn-outline-secondary">Limpiar filtros</a>
+                        <a href="clientes.php" class="btn btn-outline-secondary">Limpiar filtros</a>
                     </div>
                 </form>
             </div>
@@ -361,11 +401,24 @@ if (isset($_GET['exportar']) && ($_GET['exportar'] === 'excel' || $_GET['exporta
                             <th>Ciudad</th>
                             <th>Estado</th>
                             <th>Estado Internet</th>
+                            <th>Meses morosos</th>
                             <th class="text-end">Deuda</th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php foreach ($clientes as $cliente): ?>
+                            <?php
+                            $meses = (int)(isset($cliente['MesesMorosos']) ? $cliente['MesesMorosos'] : 0);
+                            if ($meses === 0) {
+                                $claseMorosidad = 'text-bg-success';
+                            } elseif ($meses === 1) {
+                                $claseMorosidad = 'text-bg-warning';
+                            } elseif ($meses <= 3) {
+                                $claseMorosidad = 'text-bg-danger';
+                            } else {
+                                $claseMorosidad = 'text-bg-dark';
+                            }
+                            ?>
                             <tr>
                                 <td><?= escapar($cliente['Num_Cliente']) ?></td>
                                 <td><?= escapar($cliente['razonsocial']) ?></td>
@@ -377,13 +430,14 @@ if (isset($_GET['exportar']) && ($_GET['exportar'] === 'excel' || $_GET['exporta
                                     </span>
                                 </td>
                                 <td><?= escapar($cliente['Estado_Cliente_Internet']) ?></td>
+                                <td><span class="badge <?= $claseMorosidad ?>"><?= $meses ?> <?= $meses === 1 ? 'mes' : 'meses' ?></span></td>
                                 <td class="text-end text-nowrap"><?= escapar(formatoMoneda(isset($cliente['Deuda']) ? $cliente['Deuda'] : 0)) ?></td>
                             </tr>
                         <?php endforeach; ?>
 
                         <?php if (count($clientes) === 0): ?>
                             <tr>
-                                <td colspan="7" class="text-center text-secondary py-4">
+                                <td colspan="8" class="text-center text-secondary py-4">
                                     <?= $error ? 'Sin resultados disponibles.' : 'No se encontraron contratos para estos filtros.' ?>
                                 </td>
                             </tr>
