@@ -47,10 +47,11 @@ if ($estadoFiltro !== '' && $estadoFiltro !== 'Activo' && $estadoFiltro !== 'Ina
 $error = null;
 $clientes = array();
 
-if ($valorBusqueda !== '' && function_exists('mb_strlen') && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
+if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
     $error = 'La búsqueda no puede superar 100 caracteres.';
-} elseif ($valorBusqueda !== '' && !function_exists('mb_strlen')) {
-    $error = 'La extensión mbstring de PHP debe estar habilitada.';
+} elseif (!function_exists('sqlsrv_query')) {
+    error_log('La extensión SQLSRV no está disponible.');
+    $error = 'La extensión SQLSRV no está disponible en el servidor.';
 } else {
     require_once __DIR__ . '/conexion.php';
 
@@ -78,32 +79,35 @@ if ($valorBusqueda !== '' && function_exists('mb_strlen') && mb_strlen($valorBus
             )
         ";
         $termino = '%' . $valorBusqueda . '%';
-        $parametros[] = $termino;
-        $parametros[] = $termino;
-        $parametros[] = $termino;
-        $parametros[] = $termino;
+        $parametros[] = array($termino, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
+        $parametros[] = array($termino, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
+        $parametros[] = array($termino, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
+        $parametros[] = array($termino, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
     }
 
     if ($estadoFiltro !== '') {
         $sql .= ' AND Estado_Cliente = ?';
-        $parametros[] = $estadoFiltro;
+        $parametros[] = array($estadoFiltro, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
     }
 
     $sql .= "
         ORDER BY
-            CASE WHEN TRY_CONVERT(BIGINT, LTRIM(RTRIM(CAST(Num_Cliente AS NVARCHAR(100))))) IS NULL THEN 1 ELSE 0 END ASC,
-            TRY_CONVERT(BIGINT, LTRIM(RTRIM(CAST(Num_Cliente AS NVARCHAR(100))))) ASC,
+            CASE WHEN ISNUMERIC(LTRIM(RTRIM(CAST(Num_Cliente AS NVARCHAR(100))))) = 1 THEN 0 ELSE 1 END ASC,
+            CASE WHEN ISNUMERIC(LTRIM(RTRIM(CAST(Num_Cliente AS NVARCHAR(100))))) = 1
+                 THEN CONVERT(BIGINT, LTRIM(RTRIM(CAST(Num_Cliente AS NVARCHAR(100))))) ELSE 0 END ASC,
             Num_Cliente ASC
     ";
 
     $consulta = sqlsrv_query($conn, $sql, $parametros);
     if ($consulta === false) {
-        error_log(print_r(sqlsrv_errors(), true));
+        $errores = sqlsrv_errors();
+        error_log('Error SQL al consultar clientes: ' . print_r($errores, true));
         $error = 'Ocurrió un error al consultar los clientes.';
     } else {
         while ($fila = sqlsrv_fetch_array($consulta, SQLSRV_FETCH_ASSOC)) {
             $clientes[] = $fila;
         }
+        sqlsrv_free_stmt($consulta);
     }
 }
 ?>
