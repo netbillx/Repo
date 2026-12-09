@@ -39,6 +39,7 @@ if (!isset($_SESSION['csrf'])) {
 
 $valorBusqueda = isset($_GET['q']) ? trim((string)$_GET['q']) : '';
 $estadoFiltro = isset($_GET['estado']) ? trim((string)$_GET['estado']) : '';
+$sectorFiltro = isset($_GET['sector']) ? trim((string)$_GET['sector']) : '';
 
 if ($estadoFiltro !== '' && $estadoFiltro !== 'Activo' && $estadoFiltro !== 'Inactivo') {
     $estadoFiltro = '';
@@ -46,14 +47,32 @@ if ($estadoFiltro !== '' && $estadoFiltro !== 'Activo' && $estadoFiltro !== 'Ina
 
 $error = null;
 $clientes = array();
+$sectores = array();
 
 if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
     $error = 'La búsqueda no puede superar 100 caracteres.';
+} elseif ($sectorFiltro !== '' && mb_strlen($sectorFiltro, 'UTF-8') > 100) {
+    $error = 'El sector no puede superar 100 caracteres.';
 } elseif (!function_exists('sqlsrv_query')) {
     error_log('La extensión SQLSRV no está disponible.');
     $error = 'La extensión SQLSRV no está disponible en el servidor.';
 } else {
     require_once __DIR__ . '/conexion.php';
+
+    $consultaSectores = sqlsrv_query(
+        $conn,
+        "SELECT DISTINCT LTRIM(RTRIM(txtsector)) AS sector
+         FROM dbo.clientes
+         WHERE txtsector IS NOT NULL AND LTRIM(RTRIM(txtsector)) <> ''
+         ORDER BY LTRIM(RTRIM(txtsector)) ASC"
+    );
+
+    if ($consultaSectores !== false) {
+        while ($filaSector = sqlsrv_fetch_array($consultaSectores, SQLSRV_FETCH_ASSOC)) {
+            $sectores[] = $filaSector['sector'];
+        }
+        sqlsrv_free_stmt($consultaSectores);
+    }
 
     $sql = "
         SELECT
@@ -88,6 +107,11 @@ if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
     if ($estadoFiltro !== '') {
         $sql .= ' AND Estado_Cliente = ?';
         $parametros[] = array($estadoFiltro, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
+    }
+
+    if ($sectorFiltro !== '') {
+        $sql .= ' AND LTRIM(RTRIM(txtsector)) = ?';
+        $parametros[] = array($sectorFiltro, SQLSRV_PARAM_IN, SQLSRV_PHPTYPE_STRING('UTF-8'), SQLSRV_SQLTYPE_NVARCHAR('max'));
     }
 
     $sql .= "
@@ -136,6 +160,14 @@ if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
             <option value=""<?= $estadoFiltro === '' ? ' selected' : '' ?>>Todos</option>
             <option value="Activo"<?= $estadoFiltro === 'Activo' ? ' selected' : '' ?>>Activos</option>
             <option value="Inactivo"<?= $estadoFiltro === 'Inactivo' ? ' selected' : '' ?>>Inactivos</option>
+        </select>
+
+        <label for="sector">Sector:</label>
+        <select id="sector" name="sector">
+            <option value=""<?= $sectorFiltro === '' ? ' selected' : '' ?>>Todos</option>
+            <?php foreach ($sectores as $sector): ?>
+                <option value="<?= escapar($sector) ?>"<?= $sectorFiltro === $sector ? ' selected' : '' ?>><?= escapar($sector) ?></option>
+            <?php endforeach; ?>
         </select>
 
         <button type="submit">Filtrar</button>
