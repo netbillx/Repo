@@ -47,6 +47,7 @@ if (!isset($_SESSION['csrf'])) {
 
 $valorBusqueda = isset($_GET['q']) ? trim((string)$_GET['q']) : '';
 $estadoFiltro = isset($_GET['estado']) ? trim((string)$_GET['estado']) : '';
+
 $vista = isset($_GET['vista']) ? (string)$_GET['vista'] : 'clientes';
 $exportarContratosSinNombre = isset($_GET['exportar']) && $_GET['exportar'] === 'sin_nombre';
 if ($exportarContratosSinNombre) {
@@ -187,7 +188,6 @@ if ($valorBusqueda !== '' && mb_strlen($valorBusqueda, 'UTF-8') > 100) {
 
     $sql .= "
         ORDER BY
-            MesesMorosos DESC,
             CASE WHEN ISNUMERIC(LTRIM(RTRIM(CAST(c.Num_Cliente AS NVARCHAR(100))))) = 1 THEN 0 ELSE 1 END ASC,
             CASE WHEN ISNUMERIC(LTRIM(RTRIM(CAST(c.Num_Cliente AS NVARCHAR(100))))) = 1
                  THEN CONVERT(BIGINT, LTRIM(RTRIM(CAST(c.Num_Cliente AS NVARCHAR(100))))) ELSE 0 END ASC,
@@ -359,7 +359,7 @@ if (isset($_GET['exportar']) && ($_GET['exportar'] === 'excel' || $_GET['exporta
                         <button type="submit" class="btn btn-primary">Filtrar</button>
                         <button type="submit" name="exportar" value="excel" class="btn btn-success">Exportar vista a Excel</button>
                         <button type="submit" name="exportar" value="sin_nombre" class="btn btn-warning">Excel de contratos sin nombre</button>
-                        <a href="index.php" class="btn btn-outline-secondary">Limpiar filtros</a>
+                        <a href="clientes.php" class="btn btn-outline-secondary">Limpiar filtros</a>
                     </div>
                 </form>
             </div>
