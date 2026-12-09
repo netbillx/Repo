@@ -158,19 +158,24 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'excel' && !$error) {
     header('Pragma: no-cache');
 
     echo "\xEF\xBB\xBF";
-    echo "Número\tRazón social\tSector\tCiudad\tEstado\tEstado Internet\tDeuda\r\n";
+    echo '<!doctype html><html><head><meta charset="UTF-8"></head><body>';
+    echo '<table border="1"><thead><tr>';
+    echo '<th>Número</th><th>Razón social</th><th>Sector</th><th>Ciudad</th><th>Estado</th><th>Estado Internet</th><th>Deuda</th>';
+    echo '</tr></thead><tbody>';
 
     foreach ($clientes as $cliente) {
-        echo implode("\t", array(
-            str_replace(array("\t", "\r", "\n"), ' ', (string)$cliente['Num_Cliente']),
-            str_replace(array("\t", "\r", "\n"), ' ', (string)$cliente['razonsocial']),
-            str_replace(array("\t", "\r", "\n"), ' ', (string)$cliente['txtsector']),
-            str_replace(array("\t", "\r", "\n"), ' ', (string)$cliente['txtciudad']),
-            str_replace(array("\t", "\r", "\n"), ' ', (string)$cliente['Estado_Cliente']),
-            str_replace(array("\t", "\r", "\n"), ' ', (string)$cliente['Estado_Cliente_Internet']),
-            formatoMoneda(isset($cliente['Deuda']) ? $cliente['Deuda'] : 0)
-        )) . "\r\n";
+        echo '<tr>';
+        echo '<td>' . escapar($cliente['Num_Cliente']) . '</td>';
+        echo '<td>' . escapar($cliente['razonsocial']) . '</td>';
+        echo '<td>' . escapar($cliente['txtsector']) . '</td>';
+        echo '<td>' . escapar($cliente['txtciudad']) . '</td>';
+        echo '<td>' . escapar($cliente['Estado_Cliente']) . '</td>';
+        echo '<td>' . escapar($cliente['Estado_Cliente_Internet']) . '</td>';
+        echo '<td>' . escapar(formatoMoneda(isset($cliente['Deuda']) ? $cliente['Deuda'] : 0)) . '</td>';
+        echo '</tr>';
     }
+
+    echo '</tbody></table></body></html>';
     exit;
 }
 ?>
