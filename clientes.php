@@ -89,11 +89,12 @@ if ($valorBusqueda !== '' && function_exists('mb_strlen') && mb_strlen($valorBus
         $parametros[] = $estadoFiltro;
     }
 
-    $sql .= '
+    $sql .= "
         ORDER BY
             CASE WHEN TRY_CONVERT(BIGINT, LTRIM(RTRIM(CAST(Num_Cliente AS NVARCHAR(100))))) IS NULL THEN 1 ELSE 0 END ASC,
             TRY_CONVERT(BIGINT, LTRIM(RTRIM(CAST(Num_Cliente AS NVARCHAR(100))))) ASC,
-            Num_Cliente ASC';
+            Num_Cliente ASC
+    ";
 
     $consulta = sqlsrv_query($conn, $sql, $parametros);
     if ($consulta === false) {
